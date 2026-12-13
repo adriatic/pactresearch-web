@@ -31,6 +31,14 @@ where the rules live.
 - If this file and REPORT-FORMAT.md disagree, REPORT-FORMAT.md wins on
   reports and this file wins on everything else.
 
+### GitHub CLI
+
+- **GitHub CLI:** `gh` is the single program `~/gh-cli` (not on `PATH`, not a folder). Put **`env -u GH_TOKEN`** before every command, so it uses its stored sign-in (account `adriatic`, macOS keychain, `~/.config/gh`); the shell's `GH_TOKEN` is limited to chosen repositories and is refused here.
+  - Read-only check: `env -u GH_TOKEN ~/gh-cli api repos/adriatic/pactresearch-web --jq .full_name`
+  - Pull request (after pushing): `env -u GH_TOKEN ~/gh-cli pr create --repo adriatic/pactresearch-web --base main --head <branch> --title "..." --body-file <file>`
+  - Checks: `env -u GH_TOKEN ~/gh-cli pr checks <number> --repo adriatic/pactresearch-web`
+  - Merge, only in a merge task: `env -u GH_TOKEN ~/gh-cli pr merge <number> --repo adriatic/pactresearch-web --squash --match-head-commit <approved sha>`
+
 ### Writing about people
 
 - Nik is referred to as "Nik", or they/them. Do not infer pronouns from the
