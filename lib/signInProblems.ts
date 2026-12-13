@@ -78,5 +78,15 @@ export function sendLinkErrorMessage(error: {
       "again. If an earlier email arrives, its link may still work."
     );
   }
-  return "We couldn't send a sign-in email just now. Please try again.";
+  // Task U16b (U16-D5): a short code, so a failure can be told apart
+  // afterwards -- "(error 500)" when Supabase answered with an HTTP status,
+  // "(network)" when the request never reached it (supabase-js gives
+  // status 0 when fetch itself fails). Supabase's own message text is never
+  // shown: it can be long or technical.
+  const status = error.status;
+  const detail =
+    typeof status === "number" && Number.isInteger(status) && status > 0
+      ? `(error ${status})`
+      : "(network)";
+  return `We couldn't send a sign-in email just now. ${detail} Please try again.`;
 }
