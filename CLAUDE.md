@@ -21,17 +21,23 @@ where the rules live.
 
 ### Reports
 
-- Write a report for every task: `summary-task-NNN-name.md` (steps for Nik)
-  and, where useful, `status-report-task-NNN-name.md`.
-- Reports go into the cc-reports repository, folder `reports/`, committed and
-  pushed to `main`. In Mac mode they also go into the Mac folder
-  `CC reports and tasks`, with the same name and content.
-- The conventions are in cc-reports' `CLAUDE.md`.
+- Write a report for every task. Where it goes, how it is named and how it
+  is laid out are in
+  `/Users/nikolajivancic/CC reports and tasks/REPORT-FORMAT.md` (in the
+  private repository adriatic/triad-reports). Follow that file; it is the
+  one place the format is written.
 - The report, not the chat, is the record. Update it in the same turn
   whenever the task moves forward. Never leave a placeholder.
-- Keep the chat reply short and point to the report.
-- If this file and cc-reports' CLAUDE.md disagree, cc-reports wins on report
-  conventions and this file wins on everything else.
+- If this file and REPORT-FORMAT.md disagree, REPORT-FORMAT.md wins on
+  reports and this file wins on everything else.
+
+### GitHub CLI
+
+- **GitHub CLI:** `gh` is the single program `~/gh-cli` (not on `PATH`, not a folder). Put **`env -u GH_TOKEN`** before every command, so it uses its stored sign-in (account `adriatic`, macOS keychain, `~/.config/gh`); the shell's `GH_TOKEN` is limited to chosen repositories and is refused here.
+  - Read-only check: `env -u GH_TOKEN ~/gh-cli api repos/adriatic/pactresearch-web --jq .full_name`
+  - Pull request (after pushing): `env -u GH_TOKEN ~/gh-cli pr create --repo adriatic/pactresearch-web --base main --head <branch> --title "..." --body-file <file>`
+  - Checks: `env -u GH_TOKEN ~/gh-cli pr checks <number> --repo adriatic/pactresearch-web`
+  - Merge, only in a merge task: `env -u GH_TOKEN ~/gh-cli pr merge <number> --repo adriatic/pactresearch-web --squash --match-head-commit <approved sha>`
 
 ### Writing about people
 
