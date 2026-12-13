@@ -27,10 +27,12 @@ Started by task U16b (2026-12-12, Nik's decision U16-D3). Filled in by task U16f
 
 #### URL Configuration (Authentication, URL Configuration)
 
-| Setting       | pact-web-preview                                                 | pact-web                                                                                                                                                     | Checked                                     |
-| ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| Site URL      | `http://localhost:3000`                                          | `https://pact-web.pactresearch.net`                                                                                                                          | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) |
-| Redirect URLs | exactly one: `https://*-nikolaj-ivancics-projects.vercel.app/**` | exactly three: `http://localhost:3000/auth/callback`, `https://pact-web.pactresearch.net/auth/callback`, `https://*-nikolaj-ivancics-projects.vercel.app/**` | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) |
+| Setting       | pact-web-preview                                                 | pact-web                                                                                              | Checked                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Site URL      | `http://localhost:3000`                                          | `https://pact-web.pactresearch.net`                                                                   | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM)                                                                                                                       |
+| Redirect URLs | exactly one: `https://*-nikolaj-ivancics-projects.vercel.app/**` | exactly two: `http://localhost:3000/auth/callback`, `https://pact-web.pactresearch.net/auth/callback` | pact-web-preview: Nik, 2026-12-12 (screenshots, 8:22-8:46 PM). pact-web: Nik, 2026-12-13 11:11 AM (screenshot of both sections after reload; sign-in test U19c-6) |
+
+pact-web's wildcard Redirect URL `https://*-nikolaj-ivancics-projects.vercel.app/**` was removed on 2026-12-13 under Nik's decision U16-D8 (a), because no Preview signs in against Production (task U19a). pact-web-preview keeps it (U19-D1 (a)).
 
 The sign-in link goes to `<the page's own origin>/auth/callback` (`app/login/LoginForm.tsx`). If that address is not allowed by the project's Redirect URLs, Supabase quietly links to the Site URL instead.
 
