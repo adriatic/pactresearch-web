@@ -2,35 +2,35 @@
 
 Every setting that pact-web depends on and that lives only in a dashboard (Supabase, Resend) is written here, as the source of truth, with who checked it and when. A task that needs a dashboard change changes this file in the same pull request and gives Nik the step; after Nik's check, the "Checked" column is updated. **Secrets never appear here**: a row marked **SECRET** names the value and where it lives; the value itself exists only in that dashboard. Never write, ask for or copy it.
 
-Started by task U16b (2026-12-12, Nik's decision U16-D3). No hosted value has been checked yet: every hosted value says "not yet checked" until Nik reads it in the dashboard. Values were deliberately not copied from memory, from old reports or from Feedbox.
+Started by task U16b (2026-12-12, Nik's decision U16-D3). Filled in by task U16f: every Supabase value below (SMTP Settings, Rate Limits, URL Configuration, both projects) is what Nik saw in the dashboard on 2026-12-12 between 8:22 and 8:46 PM, read by Claude.ai from Nik's screenshots. **Not yet checked:** the names of the Resend API keys held as SMTP passwords, and the whole Resend section. Values were not copied from memory, from old reports or from Feedbox.
 
 ### Supabase (projects pact-web `lznjqrfjgdrmxgzmkfje` and pact-web-preview `sieypdlagwhosqndjuee`)
 
 #### Authentication, Emails, SMTP Settings
 
-| Setting                | pact-web-preview                                                                                                                         | pact-web                                              | Checked |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------- |
-| **Enable Custom SMTP** | not yet checked                                                                                                                          | not yet checked                                       |         |
-| Sender email           | not yet checked                                                                                                                          | not yet checked                                       |         |
-| Sender name            | not yet checked                                                                                                                          | not yet checked                                       |         |
-| Host                   | not yet checked                                                                                                                          | not yet checked                                       |         |
-| Port                   | not yet checked                                                                                                                          | not yet checked                                       |         |
-| Username               | not yet checked                                                                                                                          | not yet checked                                       |         |
-| Password               | **SECRET**: not yet checked (if custom SMTP is on, the name of the Resend API key it holds; the value lives only in Supabase and Resend) | **SECRET**: not yet checked (as for pact-web-preview) |         |
+| Setting                | pact-web-preview                                                                                                                    | pact-web                                             | Checked                                                                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Enable Custom SMTP** | on                                                                                                                                  | on                                                   | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM)                                                                                         |
+| Sender email           | `signin@pactresearch.net`                                                                                                           | `signin@pactresearch.net`                            | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM)                                                                                         |
+| Sender name            | `PACT`                                                                                                                              | `PACT` (changed from `SMTP` by Nik, decision U16-D7) | pact-web-preview: Nik, 2026-12-12 (screenshots, 8:22-8:46 PM). pact-web: Nik, 2026-12-12 9:00 PM (screenshot; sign-in test 9:05 PM) |
+| Host                   | `smtp.resend.com`                                                                                                                   | `smtp.resend.com`                                    | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM)                                                                                         |
+| Port                   | `465`                                                                                                                               | `465`                                                | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM)                                                                                         |
+| Username               | `resend`                                                                                                                            | `resend`                                             | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM)                                                                                         |
+| Password               | **SECRET**: stored, hidden. The name of the Resend API key it holds is not yet checked; the value lives only in Supabase and Resend | **SECRET**: stored, hidden. Key name not yet checked | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) (stored; key name not yet checked)                                                      |
 
 #### Authentication, Rate Limits
 
-| Setting                       | pact-web-preview | pact-web        | Checked |
-| ----------------------------- | ---------------- | --------------- | ------- |
-| Rate limit for sending emails | not yet checked  | not yet checked |         |
-| Minimum interval per user     | not yet checked  | not yet checked |         |
+| Setting                       | pact-web-preview     | pact-web             | Checked                                     |
+| ----------------------------- | -------------------- | -------------------- | ------------------------------------------- |
+| Rate limit for sending emails | `30` emails per hour | `30` emails per hour | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) |
+| Minimum interval per user     | `60` seconds         | `60` seconds         | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) |
 
 #### URL Configuration (Authentication, URL Configuration)
 
-| Setting       | pact-web-preview | pact-web        | Checked |
-| ------------- | ---------------- | --------------- | ------- |
-| Site URL      | not yet checked  | not yet checked |         |
-| Redirect URLs | not yet checked  | not yet checked |         |
+| Setting       | pact-web-preview                                                 | pact-web                                                                                                                                                     | Checked                                     |
+| ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| Site URL      | `http://localhost:3000`                                          | `https://pact-web.pactresearch.net`                                                                                                                          | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) |
+| Redirect URLs | exactly one: `https://*-nikolaj-ivancics-projects.vercel.app/**` | exactly three: `http://localhost:3000/auth/callback`, `https://pact-web.pactresearch.net/auth/callback`, `https://*-nikolaj-ivancics-projects.vercel.app/**` | Nik, 2026-12-12 (screenshots, 8:22-8:46 PM) |
 
 The sign-in link goes to `<the page's own origin>/auth/callback` (`app/login/LoginForm.tsx`). If that address is not allowed by the project's Redirect URLs, Supabase quietly links to the Site URL instead.
 
