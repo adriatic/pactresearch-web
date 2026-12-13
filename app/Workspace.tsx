@@ -9,6 +9,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import { NotebookCreator } from "./NotebookCreator";
 import { Explorer } from "./Explorer";
 import { Composer } from "./Composer";
+import { ComposerSplit } from "./ComposerSplit";
 import { ComposerHeader } from "./ComposerHeader";
 import { DiscussionContent } from "./DiscussionContent";
 import { SettingsDialog } from "./SettingsDialog";
@@ -61,8 +62,10 @@ import {
 // (task 33) -- the per-notebook system prompt editor, the first of these
 // four to be wired.
 //
-// Both splits — sidebar/main-panel, and composer/discussion-content —
-// use react-resizable-panels (Group/Panel/Separator — this app's
+// The sidebar/main-panel split uses react-resizable-panels. (The
+// composer/discussion-content split used it too until task U20a, which
+// moved it to ComposerSplit.tsx: there the library's percentage sizes
+// drifted with the iPad keyboard.) It uses react-resizable-panels (Group/Panel/Separator — this app's
 // installed version, v4, renamed from the older PanelGroup/
 // PanelResizeHandle names still shown in a lot of older docs/tutorials)
 // rather than hand-rolled drag math: zero dependencies, 22M+ weekly
@@ -373,6 +376,10 @@ export function Workspace({
   const [showModelTier, setShowModelTier] = useState(false);
   const [followUpHint, setFollowUpHint] = useState<string | null>(null);
   const [composerFocusToken, setComposerFocusToken] = useState(0);
+  // Task U20a: the Composer box's height if sized to its content.
+  const [composerNaturalHeight, setComposerNaturalHeight] = useState<
+    number | null
+  >(null);
 
   // A hint belongs to the discussion it was raised from. Reset during
   // render when the active discussion changes, the same pattern
@@ -786,84 +793,71 @@ export function Workspace({
                   onDismiss={execution.dismissExecutionError}
                 />
               )}
-              {/* The composer and the discussion content are their own
-              vertical Group so the boundary between them is a real
-              draggable divider, replacing the textarea's native corner
-              resize grip (see Composer.tsx). Same library and same
-              session-only, pixel-valued sizing as the sidebar split above
-              — persisting this layout stays behind 3.13 decision 4.
-              minHeight: 0 is what lets this Group actually shrink inside
-              the surrounding flex column rather than being floored at its
-              content height. */}
-              <Group orientation="vertical" style={{ flex: 1, minHeight: 0 }}>
-                <Panel defaultSize={140} minSize={64} maxSize={480}>
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      height: "100%",
+              {/* Task U20a: the composer and the discussion content, with a
+              drag handle between them (ComposerSplit). The composer is as
+              tall as its prompt, up to a cap, until the handle is dragged;
+              the response panel takes the rest. This replaces a nested
+              react-resizable-panels Group, whose percentage sizes drifted
+              whenever the workspace changed height (the iPad keyboard),
+              leaving Nik's iPad at a fixed 76/24 split. A dragged size
+              lasts for this page only, as the sidebar split does --
+              persisting layouts stays behind 3.13 decision 4. */}
+              <ComposerSplit
+                composerNaturalHeight={composerNaturalHeight}
+                composer={
+                  <Composer
+                    discussionId={activeDiscussionId}
+                    content={execution.content}
+                    contentVersion={execution.contentVersion}
+                    onContentChange={execution.setContent}
+                    // Guarded by the same `canRun` as the Run button, so a
+                    // Cmd+Enter with an empty composer, no discussion, or a
+                    // run already in flight does nothing -- it does not queue
+                    // a second run or fight the execution lock.
+                    onSubmit={() => {
+                      if (canRun) runWithChoice();
                     }}
-                  >
-                    <div style={{ flex: 1, minHeight: 0 }}>
-                      <Composer
-                        discussionId={activeDiscussionId}
-                        content={execution.content}
-                        contentVersion={execution.contentVersion}
-                        onContentChange={execution.setContent}
-                        // Guarded by the same `canRun` as the Run button, so a
-                        // Cmd+Enter with an empty composer, no discussion, or a
-                        // run already in flight does nothing -- it does not queue
-                        // a second run or fight the execution lock.
-                        onSubmit={() => {
-                          if (canRun) runWithChoice();
-                        }}
-                        placeholderOverride={followUpHint}
-                        focusToken={composerFocusToken}
-                      />
-                    </div>
-                    {historyPlan?.showHint && (
-                      <div
-                        data-context-line
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                          gap: 8,
-                          padding: "4px 8px",
-                          fontSize: "0.85em",
-                          color: "var(--text-secondary)",
-                        }}
+                    placeholderOverride={followUpHint}
+                    focusToken={composerFocusToken}
+                    onNaturalHeightChange={setComposerNaturalHeight}
+                  />
+                }
+                below={
+                  historyPlan?.showHint && (
+                    <div
+                      data-context-line
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        padding: "4px 8px",
+                        fontSize: "0.85em",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <span data-context-summary>
+                        {contextChoice ? "Your choice. " : ""}
+                        {contextSummary(historyPlan)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowContextDialog(true)}
                       >
-                        <span data-context-summary>
-                          {contextChoice ? "Your choice. " : ""}
-                          {contextSummary(historyPlan)}
-                        </span>
+                        Choose…
+                      </button>
+                      {contextChoice && (
                         <button
                           type="button"
-                          onClick={() => setShowContextDialog(true)}
+                          onClick={() => setContextChoice(undefined)}
                         >
-                          Choose…
+                          Send all turns
                         </button>
-                        {contextChoice && (
-                          <button
-                            type="button"
-                            onClick={() => setContextChoice(undefined)}
-                          >
-                            Send all turns
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </Panel>
-                <Separator
-                  style={{
-                    height: 4,
-                    cursor: "row-resize",
-                    background: "var(--divider)",
-                  }}
-                />
-                <Panel>
+                      )}
+                    </div>
+                  )
+                }
+                response={
                   <TouchScroll>
                     <DiscussionContent
                       discussionId={activeDiscussionId}
@@ -887,8 +881,8 @@ export function Workspace({
                       notebookCount={notebookCount}
                     />
                   </TouchScroll>
-                </Panel>
-              </Group>
+                }
+              />
             </>
           )}
         </Panel>

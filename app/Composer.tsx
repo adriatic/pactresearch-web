@@ -151,6 +151,7 @@ export function Composer({
   onSubmit,
   placeholderOverride,
   focusToken,
+  onNaturalHeightChange,
 }: {
   discussionId: string | null;
   content: RichContent;
@@ -177,8 +178,19 @@ export function Composer({
   // imperative ref handle is avoided for what is really just "this
   // happened again".
   focusToken: number;
+  // Task U20a. Told this box's height if it were sized to its content
+  // (border, padding, any upload error, and the prompt itself), so
+  // ComposerSplit can size the composer by its content up to a cap.
+  // Measuring only: it changes nothing about how the editor behaves.
+  onNaturalHeightChange?: (height: number) => void;
 }) {
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const onNaturalHeightChangeRef = useRef(onNaturalHeightChange);
+  useEffect(() => {
+    onNaturalHeightChangeRef.current = onNaturalHeightChange;
+  }, [onNaturalHeightChange]);
   // Tracks the doc's own image-node count across updates so onUpdate can
   // tell "this transaction just added an image" (bypass the autosave
   // debounce -- see useDiscussionExecution.ts's own reasoning) from any
@@ -422,8 +434,68 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentVersion, editor]);
 
+  // Task U20a: report the natural height (see onNaturalHeightChange).
+  // The prompt's own element has min-height: 100% (so the whole box is
+  // focusable), so its height says nothing about its content; the
+  // content height is measured from its first child's top margin to its
+  // last child's bottom margin instead. A ResizeObserver on the element
+  // and on each child catches new lines, a changed width (rewrapping) and
+  // pictures finishing loading; every editor transaction (typing, and
+  // content set from outside, such as a discussion switch) re-observes
+  // the children, which come and go.
+  useEffect(() => {
+    if (!editor) return;
+    const box = boxRef.current;
+    const scroller = scrollerRef.current;
+    if (!box || !scroller) return;
+    const prompt = editor.view.dom as HTMLElement;
+    let last = -1;
+
+    function measure() {
+      const children = Array.from(prompt.children) as HTMLElement[];
+      let contentHeight = 0;
+      if (children.length > 0) {
+        const first = children[0];
+        const final = children[children.length - 1];
+        const top =
+          first.getBoundingClientRect().top -
+          parseFloat(getComputedStyle(first).marginTop || "0");
+        const bottom =
+          final.getBoundingClientRect().bottom +
+          parseFloat(getComputedStyle(final).marginBottom || "0");
+        contentHeight = bottom - top;
+      }
+      const chrome = box!.offsetHeight - scroller!.clientHeight;
+      const natural = Math.ceil(chrome + contentHeight);
+      if (natural !== last) {
+        last = natural;
+        onNaturalHeightChangeRef.current?.(natural);
+      }
+    }
+
+    const observer = new ResizeObserver(measure);
+    function observeAll() {
+      observer.disconnect();
+      observer.observe(prompt);
+      observer.observe(box!);
+      for (const child of Array.from(prompt.children)) observer.observe(child);
+    }
+    function onUpdate() {
+      observeAll();
+      measure();
+    }
+    observeAll();
+    measure();
+    editor.on("transaction", onUpdate);
+    return () => {
+      editor.off("transaction", onUpdate);
+      observer.disconnect();
+    };
+  }, [editor]);
+
   return (
     <div
+      ref={boxRef}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -457,6 +529,7 @@ export function Composer({
           vertical padding here would eat into the definite height that
           chain resolves against. */}
       <div
+        ref={scrollerRef}
         style={{
           flex: 1,
           minHeight: 0,
