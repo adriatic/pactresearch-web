@@ -39,6 +39,10 @@ where the rules live.
   - Checks: `env -u GH_TOKEN ~/gh-cli pr checks <number> --repo adriatic/pactresearch-web`
   - Merge, only in a merge task: `env -u GH_TOKEN ~/gh-cli pr merge <number> --repo adriatic/pactresearch-web --squash --match-head-commit <approved sha>`
 
+### Dashboard settings
+
+- Settings that live only in a dashboard (Supabase, Resend) are recorded in `docs/dashboard-settings.md`; a task that needs a dashboard change updates it in the same pull request.
+
 ### Writing about people
 
 - Nik is referred to as "Nik", or they/them. Do not infer pronouns from the

@@ -1,0 +1,58 @@
+# Dashboard settings (the record)
+
+Every setting that pact-web depends on and that lives only in a dashboard (Supabase, Resend) is written here, as the source of truth, with who checked it and when. A task that needs a dashboard change changes this file in the same pull request and gives Nik the step; after Nik's check, the "Checked" column is updated. **Secrets never appear here**: a row marked **SECRET** names the value and where it lives; the value itself exists only in that dashboard. Never write, ask for or copy it.
+
+Started by task U16b (2026-12-12, Nik's decision U16-D3). No hosted value has been checked yet: every hosted value says "not yet checked" until Nik reads it in the dashboard. Values were deliberately not copied from memory, from old reports or from Feedbox.
+
+### Supabase (projects pact-web `lznjqrfjgdrmxgzmkfje` and pact-web-preview `sieypdlagwhosqndjuee`)
+
+#### Authentication, Emails, SMTP Settings
+
+| Setting                | pact-web-preview                                                                                                                         | pact-web                                              | Checked |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------- |
+| **Enable Custom SMTP** | not yet checked                                                                                                                          | not yet checked                                       |         |
+| Sender email           | not yet checked                                                                                                                          | not yet checked                                       |         |
+| Sender name            | not yet checked                                                                                                                          | not yet checked                                       |         |
+| Host                   | not yet checked                                                                                                                          | not yet checked                                       |         |
+| Port                   | not yet checked                                                                                                                          | not yet checked                                       |         |
+| Username               | not yet checked                                                                                                                          | not yet checked                                       |         |
+| Password               | **SECRET**: not yet checked (if custom SMTP is on, the name of the Resend API key it holds; the value lives only in Supabase and Resend) | **SECRET**: not yet checked (as for pact-web-preview) |         |
+
+#### Authentication, Rate Limits
+
+| Setting                       | pact-web-preview | pact-web        | Checked |
+| ----------------------------- | ---------------- | --------------- | ------- |
+| Rate limit for sending emails | not yet checked  | not yet checked |         |
+| Minimum interval per user     | not yet checked  | not yet checked |         |
+
+#### URL Configuration (Authentication, URL Configuration)
+
+| Setting       | pact-web-preview | pact-web        | Checked |
+| ------------- | ---------------- | --------------- | ------- |
+| Site URL      | not yet checked  | not yet checked |         |
+| Redirect URLs | not yet checked  | not yet checked |         |
+
+The sign-in link goes to `<the page's own origin>/auth/callback` (`app/login/LoginForm.tsx`). If that address is not allowed by the project's Redirect URLs, Supabase quietly links to the Site URL instead.
+
+#### Local Supabase (`supabase/config.toml`)
+
+These come from this repository, not from a dashboard. They are for the local stack only and say nothing about the hosted projects.
+
+| Setting                       | Local value                                                                                                    | Where                                 |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Sending                       | Mailpit catches every email; nothing is sent (`[local_smtp]`, `enabled = true`, web interface on port `54324`) | `supabase/config.toml`, lines 105-108 |
+| Custom SMTP                   | off (`[auth.email.smtp]` is commented out)                                                                     | `supabase/config.toml`, line 240      |
+| Sender                        | Supabase's default (`admin_email` and `sender_name` are commented out)                                         | `supabase/config.toml`, lines 112-113 |
+| Rate limit for sending emails | `2` per hour (`[auth.rate_limit]`, `email_sent`)                                                               | `supabase/config.toml`, line 202      |
+| Minimum interval per user     | `1s` (`[auth.email]`, `max_frequency`)                                                                         | `supabase/config.toml`, line 233      |
+| Site URL                      | `http://127.0.0.1:3000`                                                                                        | `supabase/config.toml`, line 159      |
+| Redirect URLs                 | `https://127.0.0.1:3000`, `http://localhost:3000/auth/callback`                                                | `supabase/config.toml`, line 166      |
+| Magic Link template           | subject `Your Magic Link`, body `supabase/templates/magic_link.html`                                           | `supabase/config.toml`, lines 252-253 |
+
+### Resend (would send the Supabase emails, if custom SMTP is on)
+
+| Setting                      | Value                            | Checked |
+| ---------------------------- | -------------------------------- | ------- |
+| Sending domain               | not yet checked                  |         |
+| API key for pact-web-preview | **SECRET**: name not yet checked |         |
+| API key for pact-web         | **SECRET**: name not yet checked |         |

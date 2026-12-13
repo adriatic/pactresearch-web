@@ -87,4 +87,49 @@ describe("messages", () => {
       /Too many sign-in emails/,
     );
   });
+
+  // Task U16b (U16-D5): the rate-limit message is word for word as before.
+  test("the 429 message is unchanged, with no code added", () => {
+    const expected =
+      "Too many sign-in emails were requested. Wait a minute, then try " +
+      "again. If an earlier email arrives, its link may still work.";
+    expect(sendLinkErrorMessage({ status: 429 })).toBe(expected);
+    expect(
+      sendLinkErrorMessage({ code: "over_request_rate_limit", status: 400 }),
+    ).toBe(expected);
+  });
+});
+
+// Task U16b (U16-D5): every other failure gets a short code, so the
+// failure of 2026-12-10 could have been told apart afterwards.
+describe("sendLinkErrorMessage's short code", () => {
+  const sentence = (detail: string) =>
+    `We couldn't send a sign-in email just now. ${detail} Please try again.`;
+
+  test("a 500 (for example an SMTP failure) shows (error 500)", () => {
+    expect(
+      sendLinkErrorMessage({ status: 500, code: "unexpected_failure" }),
+    ).toBe(sentence("(error 500)"));
+  });
+
+  test("a 503 shows (error 503)", () => {
+    expect(sendLinkErrorMessage({ status: 503 })).toBe(sentence("(error 503)"));
+  });
+
+  test("status 0 (fetch itself failed) shows (network)", () => {
+    expect(sendLinkErrorMessage({ status: 0 })).toBe(sentence("(network)"));
+  });
+
+  test("no status at all shows (network)", () => {
+    expect(sendLinkErrorMessage({})).toBe(sentence("(network)"));
+  });
+
+  test("Supabase's own message text is never shown", () => {
+    const error = {
+      status: 500,
+      message: "Error sending magic link email: 535 Authentication failed",
+    } as { status: number; message: string };
+    const shown = sendLinkErrorMessage(error);
+    expect(shown).not.toMatch(/magic link|535|Authentication/);
+  });
 });
