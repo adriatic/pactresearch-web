@@ -21,17 +21,15 @@ where the rules live.
 
 ### Reports
 
-- Write a report for every task: `summary-task-NNN-name.md` (steps for Nik)
-  and, where useful, `status-report-task-NNN-name.md`.
-- Reports go into the cc-reports repository, folder `reports/`, committed and
-  pushed to `main`. In Mac mode they also go into the Mac folder
-  `CC reports and tasks`, with the same name and content.
-- The conventions are in cc-reports' `CLAUDE.md`.
+- Write a report for every task. Where it goes, how it is named and how it
+  is laid out are in
+  `/Users/nikolajivancic/CC reports and tasks/REPORT-FORMAT.md` (in the
+  private repository adriatic/triad-reports). Follow that file; it is the
+  one place the format is written.
 - The report, not the chat, is the record. Update it in the same turn
   whenever the task moves forward. Never leave a placeholder.
-- Keep the chat reply short and point to the report.
-- If this file and cc-reports' CLAUDE.md disagree, cc-reports wins on report
-  conventions and this file wins on everything else.
+- If this file and REPORT-FORMAT.md disagree, REPORT-FORMAT.md wins on
+  reports and this file wins on everything else.
 
 ### Writing about people
 
