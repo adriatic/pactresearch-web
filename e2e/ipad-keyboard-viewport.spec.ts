@@ -191,7 +191,8 @@ test("with the keyboard open the workspace fits the visible area and the compose
   expect(promptBox.y + promptBox.height).toBeLessThanOrEqual(
     VISIBLE_WITH_KEYBOARD,
   );
-  const transcriptPanel = page.locator("[data-panel]").last();
+  // Task U20a: the response panel is ComposerSplit's bottom area now.
+  const transcriptPanel = page.locator("[data-response-area]");
   const transcriptBox = (await transcriptPanel.boundingBox())!;
   expect(transcriptBox.y + transcriptBox.height).toBeLessThanOrEqual(
     VISIBLE_WITH_KEYBOARD,
