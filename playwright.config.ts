@@ -28,6 +28,10 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
+  // Task U22a/U22b: at 5 workers the local Supabase auth container runs
+  // out of TCP ports to Postgres ("cannot assign requested address") and
+  // sign-ins fail mid-run. Two workers stay well inside its port range.
+  workers: 2,
   retries: 0,
   reporter: "list",
   use: {
