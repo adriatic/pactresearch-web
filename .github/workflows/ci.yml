@@ -177,6 +177,16 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Task U23b (U23-D3 (a)): a MADE-UP PostHog token, not the real
+    # project's, which never enters CI. instrumentation-client.ts starts
+    # PostHog only when a token is set, and the two PostHog specs
+    # (posthog-key-fields, posthog-sign-in-pages) check that it does
+    # start. Both specs stop every request to posthog.com inside the
+    # browser, so nothing is ever sent with this value; every other spec
+    # runs under navigator.webdriver, where PostHog never starts at all.
+    # Set on this job only, so the ci job's builds stay without it.
+    env:
+      NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_ci_placeholder_not_a_real_token"
     steps:
       - name: Check out repo
         uses: actions/checkout@v5

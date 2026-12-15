@@ -254,9 +254,16 @@ test("a short discussion without pictures shows no line, and runs exactly as bef
   page,
   context,
 }) => {
+  // Give the hint time to arrive if it were going to. Task U23b: waiting
+  // starts before seed(), because the user's only discussion opens by
+  // itself on page load, so the hint can be asked for -- and answered --
+  // while seed() is still waiting for "Answer 3". A wait started after
+  // seed() then never saw it (60 s timeout in WebKit on GitHub's runner).
+  const hintArrived = page.waitForResponse((r) =>
+    r.url().includes("/api/history-plan"),
+  );
   await seed(page, context, false);
-  // Give the hint time to arrive if it were going to.
-  await page.waitForResponse((r) => r.url().includes("/api/history-plan"));
+  await hintArrived;
   await expect(page.locator("[data-context-line]")).toHaveCount(0);
   const bodies = await captureRuns(page);
   await run(page, "And then?");
