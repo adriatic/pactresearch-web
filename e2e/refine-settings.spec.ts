@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import {
   getConversation,
   markedReply,
@@ -29,9 +30,14 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(90_000);
 
 test.beforeAll(async ({}, workerInfo) => {
-  // Ports of their own, clear of the other specs' stand-ins.
-  claude = await startStandIn("anthropic", 54650 + workerInfo.workerIndex);
-  chatgpt = await startStandIn("openai", 54680 + workerInfo.workerIndex);
+  claude = await startStandIn(
+    "anthropic",
+    standInPort("refine-settings anthropic", workerInfo),
+  );
+  chatgpt = await startStandIn(
+    "openai",
+    standInPort("refine-settings openai", workerInfo),
+  );
 });
 
 test.afterAll(async () => {

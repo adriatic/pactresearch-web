@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
@@ -27,9 +28,8 @@ function sse(res: import("node:http").ServerResponse, events: unknown[]) {
 }
 
 test.beforeAll(async ({}, workerInfo) => {
-  // Ports of their own, clear of the other specs' stand-ins.
-  const anthropicPort = 54450 + workerInfo.workerIndex;
-  const openaiPort = 54470 + workerInfo.workerIndex;
+  const anthropicPort = standInPort("llm-label anthropic", workerInfo);
+  const openaiPort = standInPort("llm-label openai", workerInfo);
   ANTHROPIC_KEY = `sk-ant-e2e-mock-${anthropicPort}`;
   OPENAI_KEY = `sk-e2e-mock-openai-${openaiPort}`;
   anthropicServer = createServer((req, res) => {

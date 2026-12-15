@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import {
   openSettings,
   putConversation,
@@ -23,7 +24,10 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(90_000);
 
 test.beforeAll(async ({}, workerInfo) => {
-  claude = await startStandIn("anthropic", 54740 + workerInfo.workerIndex);
+  claude = await startStandIn(
+    "anthropic",
+    standInPort("refine-reopen", workerInfo),
+  );
 });
 
 test.afterAll(async () => {

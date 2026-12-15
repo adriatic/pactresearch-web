@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import { openComparison, seedCompare } from "./compareHelpers";
 import {
   compareButton,
@@ -18,7 +19,9 @@ test.setTimeout(120_000);
 let mock: MockAnthropic;
 
 test.beforeAll(async ({}, workerInfo) => {
-  mock = await startMockAnthropic(54560 + workerInfo.workerIndex);
+  mock = await startMockAnthropic(
+    standInPort("ipad-compare-meaning", workerInfo),
+  );
 });
 test.afterAll(async () => {
   await mock.close();

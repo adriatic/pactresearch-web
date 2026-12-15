@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import {
   openSettings,
   settingsDialog,
@@ -45,8 +46,14 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(90_000);
 
 test.beforeAll(async ({}, workerInfo) => {
-  claude = await startStandIn("anthropic", 54980 + workerInfo.workerIndex);
-  chatgpt = await startStandIn("openai", 55010 + workerInfo.workerIndex);
+  claude = await startStandIn(
+    "anthropic",
+    standInPort("run-key-recovery anthropic", workerInfo),
+  );
+  chatgpt = await startStandIn(
+    "openai",
+    standInPort("run-key-recovery openai", workerInfo),
+  );
 });
 
 test.afterAll(async () => {

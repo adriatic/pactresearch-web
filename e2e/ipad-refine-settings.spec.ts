@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import {
   openSettings,
   PROMPT,
@@ -54,7 +55,10 @@ let claude: StandIn;
 test.setTimeout(90_000);
 
 test.beforeAll(async ({}, workerInfo) => {
-  claude = await startStandIn("anthropic", 54710 + workerInfo.workerIndex);
+  claude = await startStandIn(
+    "anthropic",
+    standInPort("ipad-refine-settings", workerInfo),
+  );
 });
 
 test.afterAll(async () => {
