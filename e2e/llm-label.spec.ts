@@ -296,9 +296,14 @@ test("stored responses: each cell shows its own service and model, after a reloa
     page.waitForEvent("download"),
     chooseRowAction(notebookRow, notebookName, "Export"),
   ]);
+  // Task U35a: saveAs() into this test's own output folder, not
+  // download.path(), which Playwright refuses over a remote browser
+  // connection (the Linux browsers in Docker, U23-D6).
+  const exported = test.info().outputPath(download.suggestedFilename());
+  await download.saveAs(exported);
   await page
     .locator('input[type="file"][accept=".pact"]')
-    .setInputFiles((await download.path())!);
+    .setInputFiles(exported);
   await expect(
     page.getByRole("treeitem", { name: `${notebookName} 1` }),
   ).toHaveCount(1, { timeout: 15_000 });
