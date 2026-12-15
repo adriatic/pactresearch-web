@@ -87,7 +87,7 @@ async function signInWithOpenDiscussion(page: Page, context: BrowserContext) {
   await promptBox(page).click();
   // ProseMirror re-applies its own selection 20 ms after the editor gains
   // focus (prosemirror-view handlers.focus). A 20 ms page timer set now
-  // runs after that one, so arrow keys pressed afterwards are not undone.
+  // runs after that one, so keys pressed afterwards are not undone.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
 }
 

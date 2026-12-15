@@ -167,7 +167,15 @@ test("selecting a discussion records a switch duration that updates on the next 
     page.getByRole("group", { name: "Active discussion" }),
   ).toContainText(discussionBName);
   await expect(header).toBeVisible();
+  // Task U23b: measured against the 600 ms delay itself, not against the
+  // first switch plus a margin. The switch awaits /api/responses
+  // (useDiscussionExecution's saveThenLoad), so a real re-measurement is
+  // at least 600 ms however fast or slow the first switch was. On GitHub's
+  // runner the first switch took ~312 ms, and "first + 400" then failed at
+  // 709 ms. Different from the first value as well, so a number frozen
+  // from the first load can never pass, even if that one was slow too.
   await expect
     .poll(async () => Number(await switchMs()), { timeout: 15_000 })
-    .toBeGreaterThan(Number(firstSwitchMs) + 400);
+    .toBeGreaterThanOrEqual(600);
+  expect(Number(await switchMs())).not.toBe(Number(firstSwitchMs));
 });

@@ -54,13 +54,31 @@ async function touchScrollUp(page: Page, target: Locator) {
     const r = node!.getBoundingClientRect();
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   });
+  // Task U23b: a finger put down, moved up 300 px in 15 steps, and lifted,
+  // as raw touch events. Input.synthesizeScrollGesture (used before) does
+  // not scroll at all in headless Chromium on Linux: on a plain page with
+  // no touch-action, same Chromium 153, it moved a free scroll box 301 px
+  // on the Mac and 0 px on Linux (the touchstart arrived; no scroll
+  // followed). Raw touch events go through the same touch-action check:
+  // in that probe they scrolled the free box on both machines, and a box
+  // with touch-action: pan-x not at all on either -- so this drag still
+  // fails on the iPad bug this spec guards.
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.synthesizeScrollGesture", {
-    x: Math.round(box.x + box.width / 2),
-    y: Math.round(box.y + box.height / 2),
-    yDistance: -300,
-    gestureSourceType: "touch",
-    speed: 800,
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y }],
+  });
+  for (let i = 1; i <= 15; i++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: y - i * 20 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
   });
 }
 

@@ -7,7 +7,11 @@ export function createClient() {
     {
       cookieOptions: {
         sameSite: "lax",
-        secure: true,
+        // Secure cookies are dropped on http://localhost by some browsers
+        // (WebKit on Linux). Production and Preview are https, so they
+        // keep Secure exactly as before.
+        secure:
+          typeof location === "undefined" || location.protocol === "https:",
       },
     },
   );

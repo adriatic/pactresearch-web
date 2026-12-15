@@ -79,14 +79,28 @@ test("at 1180x682 a short prompt gets a short box, and a finger drag on the hand
   context,
 }) => {
   await page.addInitScript(installKeyboardSimulation);
+  // Task U23b: the page reports the platform a real iPad reports
+  // ("MacIntel": iPadOS asks for the desktop site by default), on every
+  // machine. Playwright's iPad sets only the user agent, so on GitHub's
+  // Linux runner navigator.platform said "Linux ...". Tiptap then uses its
+  // Mac keymap (iPad user agent plus touch), where Ctrl+A means "start of
+  // the line", while ProseMirror took Mod to be Ctrl -- so no key selected
+  // all, and the old text stayed. On the Mac the platform is already
+  // "MacIntel", so this changes nothing there.
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "platform", {
+      get: () => "MacIntel",
+    });
+  });
   await openDiscussionWithLongResponse(page, context, "ipad");
   const { prompt, split, composerArea, handle, responseArea } =
     splitParts(page);
 
   await prompt.tap();
   // The composer keeps the last prompt; start from an empty box so the
-  // prompt is exactly the 28 characters of Nik's case.
-  await page.keyboard.press("ControlOrMeta+A");
+  // prompt is exactly the 28 characters of Nik's case. Cmd+A, the iPad
+  // keyboard's select-all (the platform above makes it so on every host).
+  await page.keyboard.press("Meta+A");
   await page.keyboard.press("Delete");
   await page.keyboard.type(SHORT_PROMPT);
   await expect(prompt).toHaveText(SHORT_PROMPT);
