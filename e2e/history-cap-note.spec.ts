@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
@@ -12,7 +13,7 @@ import { createServerClient } from "@supabase/ssr";
 // The stand-in answers with the code words it was actually sent, so the
 // answer on screen is what the model could see.
 
-// One stand-in per test worker (port 54390 + worker number, carried in
+// One stand-in per test worker (its port from standInPorts.ts, carried in
 // the stored key), so the Chrome and iPad runs can overlap.
 let MOCK_KEY = "";
 const CODES = ["AMBER", "BIRCH", "CEDAR", "DELTA", "EMBER", "FALCON", "GARNET"];
@@ -36,7 +37,7 @@ let server: Server;
 const received: { role: string; content: unknown }[][] = [];
 
 test.beforeAll(async ({}, workerInfo) => {
-  const port = 54390 + workerInfo.workerIndex;
+  const port = standInPort("history-cap-note", workerInfo);
   MOCK_KEY = `sk-ant-e2e-mock-${port}`;
   server = createServer((req, res) => {
     let raw = "";

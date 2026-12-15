@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import type { LlmProviderId } from "@/lib/llmProviders";
 import { REFINE_INCOMPLETE_NOTE } from "@/lib/refineConversation";
 import {
@@ -26,11 +27,11 @@ test.setTimeout(90_000);
 test.beforeAll(async ({}, workerInfo) => {
   standIns.anthropic = await startStandIn(
     "anthropic",
-    54800 + workerInfo.workerIndex,
+    standInPort("refine-markers anthropic", workerInfo),
   );
   standIns.openai = await startStandIn(
     "openai",
-    54830 + workerInfo.workerIndex,
+    standInPort("refine-markers openai", workerInfo),
   );
 });
 

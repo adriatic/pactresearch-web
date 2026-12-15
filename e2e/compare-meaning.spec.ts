@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import {
   engineSelect,
   openComparison,
@@ -30,8 +31,7 @@ test.setTimeout(120_000);
 let mock: MockAnthropic;
 
 test.beforeAll(async ({}, workerInfo) => {
-  // A port of its own, clear of the other specs' stand-ins.
-  mock = await startMockAnthropic(54530 + workerInfo.workerIndex);
+  mock = await startMockAnthropic(standInPort("compare-meaning", workerInfo));
 });
 test.afterAll(async () => {
   await mock.close();

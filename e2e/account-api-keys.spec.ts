@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -202,7 +203,10 @@ test("with a key stored, the run gets past the key gate", async ({
   // REJECT) the way Anthropic refuses a bad key: a refusal that can only
   // come from past the gate, with the stored key found, decrypted and
   // used.
-  const stand = await startStandIn("anthropic", 55100 + workerInfo.workerIndex);
+  const stand = await startStandIn(
+    "anthropic",
+    standInPort("account-api-keys", workerInfo),
+  );
   try {
     const dialog = await openKeysTab(page);
     await dialog.getByLabel("Anthropic API key:").fill(stand.key);

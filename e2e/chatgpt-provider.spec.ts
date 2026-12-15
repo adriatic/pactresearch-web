@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { standInPort } from "./standInPorts";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
@@ -24,7 +25,7 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(90_000);
 
 test.beforeAll(async ({}, workerInfo) => {
-  const port = 54420 + workerInfo.workerIndex;
+  const port = standInPort("chatgpt-provider", workerInfo);
   MOCK_KEY = `sk-e2e-mock-openai-${port}`;
   server = createServer((req, res) => {
     let raw = "";
