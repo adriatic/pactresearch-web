@@ -204,6 +204,7 @@ jobs:
         run: npx supabase start
 
       - name: Install Playwright browsers
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium webkit
 
       - name: Playwright tests
