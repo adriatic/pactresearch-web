@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { docToPlainText, type RichContent } from "@/lib/richContent";
+import { replaceComposerText } from "./composerText";
 
 // Persistence audit finding A: run() never appended to the in-memory
 // history array -- a newly-completed prompt+response was only visible
@@ -171,7 +172,7 @@ test("running two prompts in the same discussion without switching away shows bo
   // Second run, in the same discussion, with no switch away in between --
   // exactly the scenario that used to make the first run vanish from
   // History for the rest of the session.
-  await prompt.fill(secondPrompt);
+  await replaceComposerText(prompt, secondPrompt);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/execute")),
     runButton.click(),

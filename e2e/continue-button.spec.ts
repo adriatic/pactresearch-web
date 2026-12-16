@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { replaceComposerText } from "./composerText";
 
 // Task 49. Continue clears the composer and points its placeholder at the
 // question that response ended on, so a reply can be typed without first
@@ -222,7 +223,7 @@ test("task 44's retained prompt is untouched until Continue is pressed", async (
   });
 
   const typed = "a prompt worth keeping";
-  await prompt.fill(typed);
+  await replaceComposerText(prompt, typed);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/execute")),
     page.locator("header").getByRole("button", { name: "Run" }).click(),

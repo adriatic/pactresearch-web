@@ -7,6 +7,7 @@ import {
   waitForFirstDiscussion,
   type KeyUser,
 } from "./keyRecoveryHelpers";
+import { replaceComposerText } from "./composerText";
 
 // Task D17k. Shared by run-key-recovery.spec.ts (Chrome) and
 // ipad-run-key-recovery.spec.ts: a discussion with several long answers,
@@ -61,7 +62,7 @@ export const askButtons = (page: Page) =>
 
 /** Types into the composer (replacing what is there) and presses Run. */
 export async function typeAndRun(page: Page, text: string) {
-  await prompt(page).fill(text);
+  await replaceComposerText(prompt(page), text);
   await page.locator("header").getByRole("button", { name: "Run" }).click();
 }
 
