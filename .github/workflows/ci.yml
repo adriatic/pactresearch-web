@@ -213,9 +213,9 @@ jobs:
       # missing or newer. The key holds the runner image's Ubuntu
       # version, its image version and the Playwright version; on a new
       # image or Playwright the restore key still brings back the last
-      # set, so only changed packages are fetched. A pull request can
-      # restore main's cache, so the cache that counts is the one main
-      # saves. The browsers themselves are not cached (Playwright's CI
+      # set, so only changed packages are fetched. A run on any branch
+      # can restore a cache saved on its own branch or on main, so the
+      # cache that counts is the one main's runs save. The browsers themselves are not cached (Playwright's CI
       # docs advise against it: restoring takes about as long as
       # downloading). The 10-minute limit on the install stays.
       - name: Playwright apt cache key
