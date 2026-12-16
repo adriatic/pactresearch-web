@@ -2,6 +2,7 @@ import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { replaceComposerText } from "./composerText";
 
 // Task 71 Stage 2. Choosing which earlier turns and pictures go with one
 // question. The run itself is answered by a stand-in here (page.route), so
@@ -153,7 +154,7 @@ async function captureRuns(page: Page) {
 }
 
 async function run(page: Page, text: string) {
-  await page.getByLabel("Prompt").fill(text);
+  await replaceComposerText(page.getByLabel("Prompt"), text);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/execute")),
     page.getByRole("button", { name: "Run", exact: true }).click(),

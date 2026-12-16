@@ -6,6 +6,7 @@ import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction } from "./rowMenuActions";
 import { contrastSweep, MIN_CONTRAST } from "./themeHelpers";
+import { replaceComposerText } from "./composerText";
 
 // Task 86. Every response cell says which service and model produced it,
 // as "Claude · claude-sonnet-5" or "ChatGPT · gpt-6.1-sol", from what the
@@ -339,7 +340,7 @@ test("new runs: a Claude answer and a ChatGPT answer each keep their own label a
     .locator("header")
     .getByRole("button", { name: "Run", exact: true });
   async function run(text: string, answer: string) {
-    await page.getByLabel("Prompt").fill(text);
+    await replaceComposerText(page.getByLabel("Prompt"), text);
     await expect(runButton).toBeEnabled();
     await runButton.click();
     await expect(page.getByText(answer).last()).toBeVisible({

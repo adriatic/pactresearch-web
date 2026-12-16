@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { replaceComposerText } from "./composerText";
 
 // Verifies the fixed-layout shell (Workspace.tsx): a discussion with
 // enough response history to require scrolling doesn't push the composer
@@ -139,7 +140,7 @@ test("the composer and Explorer sidebar stay fixed and visible when discussion c
   // 15 long response entries.
   await expect(composer).toBeVisible();
   await expect(runButton).toBeVisible();
-  await composer.fill("Still reachable");
+  await replaceComposerText(composer, "Still reachable");
   await expect(composer).toHaveText("Still reachable");
 
   // The Explorer sidebar and its discussion link are also still visible

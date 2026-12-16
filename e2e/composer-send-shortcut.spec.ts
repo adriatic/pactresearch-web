@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { docToPlainText, type RichContent } from "@/lib/richContent";
+import { replaceComposerText } from "./composerText";
 
 // Task 43 item 1: Cmd+Enter (Ctrl+Enter off Apple) submits the composer,
 // matching pact-mac's own binding.
@@ -130,7 +131,7 @@ test("Cmd/Ctrl+Enter submits the composer, is gated like Run, and only fires fro
   await expect(prompt).toBeVisible();
 
   // --- inert when the run gate is closed (empty composer) ---
-  await prompt.fill("");
+  await replaceComposerText(prompt, "");
   await prompt.press("ControlOrMeta+Enter");
   expect(executeCalls).toBe(0);
 

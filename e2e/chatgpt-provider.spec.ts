@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { replaceComposerText } from "./composerText";
 
 // Task 81 Stage 2. ChatGPT end to end: the OpenAI key in Account -> Keys,
 // the provider dropdown (remembered), the tiers, and a run answered by a
@@ -209,7 +210,7 @@ async function chooseChatGpt(page: Page) {
 }
 
 async function run(page: Page, text: string) {
-  await page.getByLabel("Prompt").fill(text);
+  await replaceComposerText(page.getByLabel("Prompt"), text);
   const runButton = page.locator("header").getByRole("button", { name: "Run" });
   await expect(runButton).toBeEnabled();
   await runButton.click();

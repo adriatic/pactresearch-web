@@ -6,6 +6,7 @@ import {
 } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction } from "./rowMenuActions";
+import { replaceComposerText } from "./composerText";
 
 // Task 84. A notebook or discussion deleted in one tab, while another tab
 // shows it. On coming back to that other tab (task 74's reload), the work
@@ -239,7 +240,10 @@ test("notebook deleted in another tab: the work area clears, says so, and keeps 
 }) => {
   const { admin, userId, notebookName } = await seedAndSignIn(page, context);
   await openDiscussion(page, notebookName);
-  await page.getByLabel("Prompt").fill("MY UNSENT PROMPT, long and precious");
+  await replaceComposerText(
+    page.getByLabel("Prompt"),
+    "MY UNSENT PROMPT, long and precious",
+  );
   await expect(page.getByLabel("Prompt")).toContainText("MY UNSENT PROMPT");
 
   await leavePage(page);
