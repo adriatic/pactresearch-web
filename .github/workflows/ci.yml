@@ -203,9 +203,65 @@ jobs:
       - name: Start Supabase
         run: npx supabase start
 
+      # Task U44a (M54-D2 (c)): the slow part of the install, twice in
+      # two days (M50: 30 min 43 s at 104 kB/s; M54: past the 10-minute
+      # limit), was the ~191 MB of Ubuntu packages that --with-deps
+      # fetches through apt. The browser downloads took about 10 s each
+      # time. So the .deb files apt downloads are kept in the Actions
+      # cache and put back in apt's own archive folder before the
+      # install; apt then installs from them and only fetches what is
+      # missing or newer. The key holds the runner image's Ubuntu
+      # version, its image version and the Playwright version; on a new
+      # image or Playwright the restore key still brings back the last
+      # set, so only changed packages are fetched. A run on any branch
+      # can restore a cache saved on its own branch or on main, so the
+      # cache that counts is the one main's runs save. The browsers themselves are not cached (Playwright's CI
+      # docs advise against it: restoring takes about as long as
+      # downloading). The 10-minute limit on the install stays.
+      - name: Playwright apt cache key
+        id: apt-key
+        run: |
+          . /etc/os-release
+          pw=$(node -p "require('@playwright/test/package.json').version")
+          prefix="playwright-apt-ubuntu${VERSION_ID}-"
+          echo "prefix=${prefix}" >> "$GITHUB_OUTPUT"
+          echo "key=${prefix}${ImageVersion:-unknown}-pw${pw}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore apt packages for Playwright
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/playwright-apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
+      - name: Put the cached apt packages back
+        run: |
+          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99keep-downloaded-debs > /dev/null
+          if ls ~/playwright-apt-debs/*.deb > /dev/null 2>&1; then
+            sudo cp ~/playwright-apt-debs/*.deb /var/cache/apt/archives/
+            echo "restored $(ls ~/playwright-apt-debs/*.deb | wc -l) packages from ${{ steps.apt-cache.outputs.cache-matched-key }}"
+          else
+            echo "no cached apt packages"
+          fi
+
       - name: Install Playwright browsers
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium webkit
+
+      - name: Collect apt packages for the cache
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/playwright-apt-debs
+          cp /var/cache/apt/archives/*.deb ~/playwright-apt-debs/
+          echo "$(ls ~/playwright-apt-debs/*.deb | wc -l) packages, $(du -sh ~/playwright-apt-debs | cut -f1)"
+
+      - name: Save apt packages for Playwright
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/playwright-apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
 
       - name: Playwright tests
         env:
