@@ -62,7 +62,7 @@ test("Run lives in the header, is the page's only Run control, and runs the sele
     .single();
   expect(notebookError).toBeNull();
 
-  const { error: discussionError } = await admin
+  const { data: discussion, error: discussionError } = await admin
     .from("discussions")
     .insert({
       notebook_id: notebook!.id,
@@ -126,6 +126,15 @@ test("Run lives in the header, is the page's only Run control, and runs the sele
     });
   });
 
+  // The discussion's own load: the composer's content is set from it.
+  // Registered before goto, since the app starts this load on its own
+  // (it auto-selects the most recent discussion).
+  const discussionLoaded = page.waitForResponse(
+    (r) =>
+      r.request().method() === "GET" &&
+      r.url().includes(`/api/discussions?id=${discussion!.id}`),
+  );
+
   await page.goto("/");
 
   // The Run button is in the header, not the composer. Scoped to the
@@ -174,33 +183,54 @@ test("Run lives in the header, is the page's only Run control, and runs the sele
   await expect(prompt).toHaveText("");
   await expect(headerRun).toBeDisabled();
 
-  // Let the discussion's own load fully settle before driving the
-  // composer. The fills below trip the 2s autosave, and under
-  // full-suite load a load still in flight can resolve afterwards and
-  // restore that just-saved draft -- re-enabling Run in the middle of
-  // the whitespace assertion. Passes 6/6 in isolation and failed only
-  // in full-suite runs, which is the signature of that race rather
-  // than of anything in the button's own logic.
-  await page.waitForTimeout(1000);
+  // Let the discussion's own load settle before driving the composer,
+  // so it cannot land in the middle of the typing below. Task U35a: this
+  // waits for the load itself instead of a fixed 1 second. Its response
+  // arriving is not enough: the app applies it a moment later (after the
+  // discussion's responses are fetched too), and the composer header
+  // shows "Loading..." until then. The name replaces it in the same
+  // update that sets the composer's content.
+  await discussionLoaded;
+  await expect(page.getByText("Loading...", { exact: true })).toHaveCount(0);
   await expect(prompt).toHaveText("");
+
+  // Task U35a: the composer's text is replaced the way a person does it,
+  // select-all from the keyboard and then type, not with fill(). fill()
+  // selects the old text in the DOM and types at once; in Chromium the
+  // typing can arrive before the browser's selectionchange event, so
+  // ProseMirror still has its old cursor: fill("") deletes nothing, and
+  // fill("   ") adds the spaces to the old text. Run then rightly stays
+  // enabled, and the test failed (in a local probe, 80 to 89 times in
+  // 200). Select-all from the keyboard goes through ProseMirror itself,
+  // so its selection is right before the typing.
+  const replacePrompt = async (text: string) => {
+    await prompt.press("ControlOrMeta+a");
+    if (text) await page.keyboard.insertText(text);
+    else await prompt.press("Delete");
+  };
 
   // Enables live as the user types -- no separate save/submit step.
   const promptText = `header run prompt ${suffix}`;
-  await prompt.fill(promptText);
+  await replacePrompt(promptText);
+  await expect(prompt).toHaveText(promptText);
   await expect(headerRun).toBeEnabled();
 
   // Whitespace-only doesn't count as content.
-  await prompt.fill("   \n\t  ");
+  await replacePrompt("   \n\t  ");
+  await expect(prompt).not.toHaveText(/header run prompt/);
   await expect(headerRun).toBeDisabled();
 
   // Clearing back to empty disables it again.
-  await prompt.fill(promptText);
+  await replacePrompt(promptText);
+  await expect(prompt).toHaveText(promptText);
   await expect(headerRun).toBeEnabled();
-  await prompt.fill("");
+  await replacePrompt("");
+  await expect(prompt).toHaveText("");
   await expect(headerRun).toBeDisabled();
 
   // It runs the selected discussion's own composer text.
-  await prompt.fill(promptText);
+  await replacePrompt(promptText);
+  await expect(prompt).toHaveText(promptText);
   await expect(headerRun).toBeEnabled();
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/execute")),
