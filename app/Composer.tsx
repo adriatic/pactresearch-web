@@ -38,7 +38,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { FileHandler } from "@tiptap/extension-file-handler";
 import { Placeholder } from "@tiptap/extension-placeholder";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RichContent } from "@/lib/richContent";
 import { registerDiagnosticEditor } from "@/lib/diagnostics";
 import {
@@ -421,7 +421,7 @@ export function Composer({
   // never on this component's own onUpdate round-trip -- see the file
   // comment above.
   const lastSyncedVersionRef = useRef<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor) return;
     if (lastSyncedVersionRef.current === contentVersion) return;
     lastSyncedVersionRef.current = contentVersion;
