@@ -3,7 +3,7 @@
  *
  * Shared helper for authenticating against PRODUCTION
  * (pact-web.pactresearch.net) as the dedicated, disposable test account
- * (nikolaj.ivancic+cctest@gmail.com), for investigation scripts and E2E
+ * (the author's test account), for investigation scripts and E2E
  * specs that need to exercise the real deployed app rather than local dev.
  *
  * This reads cc-test-session.json (gitignored, produced by
