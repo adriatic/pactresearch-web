@@ -96,16 +96,25 @@ Resend's list shows the first characters of each key; they are never copied here
 
 ### Vercel (project pactresearch-web, Settings, Environment Variables)
 
-Names and environments only; every value is **SECRET** or lives only in Vercel. Seen in Vercel by Nik on 2026-12-16 (screenshots of every row of the **Project** tab, read by Claude.ai). The **Shared** tab was not seen. "Read by" was checked by Claude Code on 2026-12-16 in `app`, `lib`, `utils`, `proxy.ts`, `next.config.ts`, `instrumentation*.ts`, `scripts`, the tests and `.github`.
+Names and environments only; every value is **SECRET** or lives only in Vercel. Seen in Vercel by Nik on 2026-12-16 at 9:23 PM, after the removal below (screenshot of the **Project** tab, read by Claude.ai): 8 rows, because a name marked "Preview; Production" has one row per environment and a name marked "Production and Preview" has one row for both. The **Shared** tab was not seen. "Read by" was checked by Claude Code on 2026-12-16 in `app`, `lib`, `utils`, `proxy.ts`, `next.config.ts`, `instrumentation*.ts`, `scripts`, the tests and `.github`.
 
-| Name                                   | Environments (seen in Vercel) | Read by (code, 2026-12-16)                                                                                                                                                                                                                     |
-| -------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`             | Preview; Production           | `utils/supabase/server.ts:8`, `utils/supabase/client.ts:5`, `proxy.ts:15`; checked at build by `lib/requiredEnv.ts:126`                                                                                                                        |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Preview; Production           | `utils/supabase/server.ts:9`, `utils/supabase/client.ts:6`, `proxy.ts:16`; checked at build by `lib/requiredEnv.ts:117`                                                                                                                        |
-| `API_KEY_ENCRYPTION_SECRET`            | Preview; Production           | `lib/apiKeyCrypto.ts:43`; required at build by `lib/requiredEnv.ts:63`                                                                                                                                                                         |
-| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`    | Production and Preview        | `instrumentation-client.ts:20` (optional: `lib/requiredEnv.ts:74`)                                                                                                                                                                             |
-| `NEXT_PUBLIC_POSTHOG_HOST`             | Production and Preview        | `instrumentation-client.ts:21` (optional: `lib/requiredEnv.ts:78`)                                                                                                                                                                             |
-| `ANTHROPIC_API_KEY`                    | Preview; Production           | **stored, read by no code (2026-12-16).** Since task 51 each user's own key is used (`app/api/execute/route.ts:101-104`). Only tests set a fake value, to check it never leaks (`__tests__/integration/execute-route.integration.test.ts:171`) |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Production; Preview           | **stored, read by no code (2026-12-16).** The name appears nowhere in the repository; Stripe was removed (commit "Remove now-unused Stripe/Resend/Supabase-SSR dependencies")                                                                  |
+| Name                                   | Environments (seen in Vercel) | Read by (code, 2026-12-16)                                                                                              |
+| -------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`             | Preview; Production           | `utils/supabase/server.ts:8`, `utils/supabase/client.ts:5`, `proxy.ts:15`; checked at build by `lib/requiredEnv.ts:126` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Preview; Production           | `utils/supabase/server.ts:9`, `utils/supabase/client.ts:6`, `proxy.ts:16`; checked at build by `lib/requiredEnv.ts:117` |
+| `API_KEY_ENCRYPTION_SECRET`            | Preview; Production           | `lib/apiKeyCrypto.ts:43`; required at build by `lib/requiredEnv.ts:63`                                                  |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`    | Production and Preview        | `instrumentation-client.ts:20` (optional: `lib/requiredEnv.ts:74`)                                                      |
+| `NEXT_PUBLIC_POSTHOG_HOST`             | Production and Preview        | `instrumentation-client.ts:21` (optional: `lib/requiredEnv.ts:78`)                                                      |
 
 No `RESEND_API_KEY` is in the Project tab (seen in Vercel, 2026-12-16).
+
+#### Removed from Vercel
+
+Removed by Nik on 2026-12-16, shortly before 9:23 PM (Nik's decision U25b-D1 (b)); gone from the Project tab in the 9:23 PM screenshot. Both were stored but read by no code (checked by Claude Code, 2026-12-16).
+
+| Name                                 | Environments it had | Why it was unused                                                                                                                                                                                    |
+| ------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                  | Preview; Production | Since task 51 each user's own key is used (`app/api/execute/route.ts:101-104`). Only tests set a fake value, to check it never leaks (`__tests__/integration/execute-route.integration.test.ts:171`) |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Production; Preview | The name appears nowhere in the repository; Stripe was removed (commit "Remove now-unused Stripe/Resend/Supabase-SSR dependencies")                                                                  |
+
+The Anthropic key itself was left alone at Anthropic (not disabled, not deleted), by the same decision. Removing a variable reaches only new deployments; older deployments keep it, but no code reads it.
