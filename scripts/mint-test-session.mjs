@@ -22,7 +22,7 @@
  *      (127.0.0.1:54321), not production -- this script does NOT reuse
  *      those. Production values go in .env.test.local instead (see below).
  *   3. Add these lines to .env.test.local (already gitignored):
- *        TEST_USER_EMAIL=nikolaj.ivancic+cctest@gmail.com
+ *        TEST_USER_EMAIL=<the author's test account's email address>
  *        PROD_SUPABASE_URL=https://lznjqrfjgdrmxgzmkfje.supabase.co
  *        PROD_SUPABASE_ANON_KEY=<the production anon/public key>
  *

@@ -1,11 +1,36 @@
 name: CI
 
-on: push
+# Task U46a (U33a, M5): runs on a push to main and on every pull request
+# to main, from a branch of this repository or from a fork. Before this,
+# `on: push` alone meant a fork's pull request got no ci, integration or
+# e2e here (a fork's commits are pushed to the fork), and all three are
+# required, so it could never be merged.
+#
+# Why push is limited to main (a branch filter, not concurrency): with
+# `push` on every branch plus `pull_request`, a pull request from a branch
+# of this repository would run every job twice on the same commit. The
+# two ways to stop that without the filter both weaken the required
+# checks: a job-level `if` that skips the pull_request run leaves a
+# "skipped" check named ci, integration or e2e on the head commit, which
+# GitHub counts as passing, beside the real run; a shared concurrency
+# group cancels one run and leaves a "cancelled" check. With the filter,
+# each commit of a pull request is checked once, by the pull_request run.
+# What is given up: a branch is checked once it has a pull request, not
+# before. Every change reaches main through a pull request (main is
+# protected), so no change reaches main unchecked.
+#
+# No job uses a secret (the repository has none), and for a fork's pull
+# request GitHub passes none and gives a read-only GITHUB_TOKEN.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 
-# The integration job takes minutes, not seconds, and `on: push` fires
-# for every commit. Without this, pushing three times in a row leaves
-# three full database stacks grinding away on superseded commits. Only
-# the newest push per branch is worth finishing.
+# The integration job takes minutes, not seconds. Without this, pushing
+# three times in a row leaves three full database stacks grinding away on
+# superseded commits. Only the newest run per branch, or per pull request
+# (github.ref is refs/pull/<n>/merge there), is worth finishing.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -115,10 +140,11 @@ jobs:
   #     side.
   #
   #   - If this job's ~10 minutes per push proves too slow, the answer
-  #     is to SPLIT THE SUITE -- not to restrict it to main and pull
-  #     requests. Restricting the triggers would mean feature branches
-  #     stop being checked at all, which is the situation task 57
-  #     existed to end.
+  #     is to SPLIT THE SUITE, not to run it less. Since Task U46a the
+  #     triggers are main and pull requests to main (see the top of this
+  #     file): a branch is checked once it has a pull request, and every
+  #     change to main comes through one, so nothing reaches main
+  #     unchecked, which is what task 57 existed to ensure.
   #
   # ubuntu-latest ships Docker, which is all `supabase start` needs.
   # Every service is started rather than a trimmed subset: the suite
@@ -213,9 +239,9 @@ jobs:
       # missing or newer. The key holds the runner image's Ubuntu
       # version, its image version and the Playwright version; on a new
       # image or Playwright the restore key still brings back the last
-      # set, so only changed packages are fetched. A run on any branch
-      # can restore a cache saved on its own branch or on main, so the
-      # cache that counts is the one main's runs save. The browsers themselves are not cached (Playwright's CI
+      # set, so only changed packages are fetched. A pull request's run
+      # can restore a cache saved by its own earlier runs or on main, so
+      # the cache that counts is the one main's runs save. The browsers themselves are not cached (Playwright's CI
       # docs advise against it: restoring takes about as long as
       # downloading). The 10-minute limit on the install stays.
       - name: Playwright apt cache key
