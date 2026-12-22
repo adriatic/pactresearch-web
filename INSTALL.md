@@ -14,6 +14,8 @@ This guide is for running your own copy of pact-web: on your computer first, the
 | A Vercel account               | Optional, to deploy. Any host that runs `next build` and `next start` should work; only Vercel has been used.                                                     | `package.json`                                   |
 | An Anthropic or OpenAI API key | Each user enters their own, in the app, under Account, Keys. The server needs none.                                                                               | `app/api/execute/route.ts`, `.env.local.example` |
 
+npm 11 may warn that it did not run the install scripts of a few packages (`core-js`, `fsevents`, `msw`, `unrs-resolver`). Without them, lint, typecheck, the unit tests, `npm run build` and `npm run dev` all worked (checked with npm 11.17 on Node 22.24). The database and end-to-end tests were not checked that way.
+
 The Supabase CLI and Playwright are development dependencies, so `npm ci` installs them; use them through `npx`. Nothing needs to be installed globally.
 
 ## 2. Environment variables
