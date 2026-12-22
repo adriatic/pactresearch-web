@@ -31,7 +31,7 @@ where the rules live.
 
 - Write a report for every task. Where it goes, how it is named and how it
   is laid out are in
-  `/Users/nikolajivancic/CC reports and tasks/REPORT-FORMAT.md` (in the
+  `$HOME/CC reports and tasks/REPORT-FORMAT.md` (in the
   private repository adriatic/triad-reports). Follow that file; it is the
   one place the format is written.
 - The report, not the chat, is the record. Update it in the same turn
