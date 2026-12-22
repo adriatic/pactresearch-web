@@ -6,7 +6,7 @@ This guide is for running your own copy of pact-web: on your computer first, the
 
 | What                           | Version or note                                                                                                                                                   | Where the repository says so                     |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Node.js                        | **22** (CI runs `22.x`). `.nvmrc` still says `20`; CI does not use it.                                                                                            | `.github/workflows/ci.yml`, `.nvmrc`             |
+| Node.js                        | **22**: CI runs `22.x`, and `.nvmrc` says `22` (`nvm use` picks it).                                                                                              | `.github/workflows/ci.yml`, `.nvmrc`             |
 | npm                            | The one that comes with your Node. The lockfile is `package-lock.json`, format version 3; install with `npm ci`. There is no `packageManager` or `engines` field. | `package-lock.json`, `package.json`              |
 | Docker                         | For the local Supabase (`npx supabase start`). With colima, give its VM at least 4 CPUs and 6 GiB of memory (`colima start --cpu 6 --memory 8`, once).            | `README.md`, `supabase/config.toml`              |
 | git and OpenSSL                | To clone, and to make the encryption secret (`openssl rand -base64 32`).                                                                                          | `.env.local.example`                             |
@@ -109,22 +109,16 @@ These live only in the dashboard, not in the repository. The menu names below ar
 Not checked for this guide (it needs a Vercel account and a hosted Supabase project).
 
 1. Create the hosted Supabase project, push the migrations (section 4) and make the dashboard settings (section 5).
-2. Change two constants in [`lib/requiredEnv.ts`](lib/requiredEnv.ts) to **your** Production project (see the warning below):
-   - `PRODUCTION_SUPABASE_REF`: your project's ref, the first part of its `https://<ref>.supabase.co` address;
-   - `PRODUCTION_SUPABASE_PUBLISHABLE_KEY`: your project's publishable key.
+2. Put the repository on GitHub under your own account, and in Vercel import it from there. Keep the framework Next.js. The build is `npm run build` (`next build`).
+3. In Vercel, under Settings, Environment Variables, add the three required variables (section 2) for Production, and the PostHog pair if you use it.
+4. Deploy. The build log says the environment check passed, or names the variable that is wrong.
 
-   Then run `npm test`. The tests in `__tests__/required-env.test.ts` read both constants, so they follow your change.
+**The database check.** `lib/requiredEnv.ts` keeps Preview and Production on separate databases for the author's own deployments. It knows the author's Production project (`PRODUCTION_SUPABASE_REF`), and on Vercel it refuses to build when:
 
-3. In Vercel, import the repository and keep the framework Next.js. The build is `npm run build` (`next build`).
-4. In Vercel, under Settings, Environment Variables, add the three required variables (section 2) for Production, and the PostHog pair if you use it.
-5. Deploy. The build log says the environment check passed, or names the variable that is wrong.
+- a **Production** deployment of the author's repository points at any other Supabase project;
+- a **Preview** deployment points at the author's Production project, or uses its publishable key.
 
-**Warning: the database check.** `lib/requiredEnv.ts` keeps Preview and Production on separate databases. On Vercel, the build refuses to go on when:
-
-- a **Production** deployment points at any Supabase project other than `PRODUCTION_SUPABASE_REF`;
-- a **Preview** deployment points at that project, or uses its publishable key.
-
-These constants hold the author's project, so a Production deployment of an unchanged copy stops at build with "points this Production deployment at a Supabase project other than Production's". Step 2 is the fix for now. Local runs and CI do not set `VERCEL_ENV`, so they are not checked.
+Your copy is not held to the first rule. The check reads `VERCEL_GIT_REPO_OWNER` and `VERCEL_GIT_REPO_SLUG`, which Vercel sets for a deployment from a Git repository, and skips the Production rule when they name another repository. If Vercel does not set them (for example, a deployment made without a connected Git repository), the check still applies, and a Production build of your copy stops with "points this Production deployment at a Supabase project other than Production's"; deploy from your Git repository instead. Local runs and CI do not set `VERCEL_ENV`, so they are not checked.
 
 For Previews, use a second Supabase project with its own variables (Vercel's Preview environment), so nothing done while testing touches real data.
 

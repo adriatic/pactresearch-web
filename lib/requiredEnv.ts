@@ -80,7 +80,7 @@ export const OPTIONAL_ENV_VARS: { name: string; why: string }[] = [
   },
   {
     name: "VERCEL_GIT_COMMIT_SHA / VERCEL_ENV / VERCEL_GIT_REPO_OWNER / VERCEL_GIT_REPO_SLUG",
-    why: "Vercel system variables read by the build badge; absent on a developer's machine by design, where the badge says so",
+    why: "Vercel system variables read by the build badge, and (owner and slug) by the Production database check; absent on a developer's machine by design, where the badge says so",
   },
 ];
 
@@ -104,6 +104,29 @@ export const PRODUCTION_SUPABASE_REF = "lznjqrfjgdrmxgzmkfje";
 // this check catching anything, it never fails a correct build.
 export const PRODUCTION_SUPABASE_PUBLISHABLE_KEY =
   "sb_publishable_HgfofcajF88EcTEmk-9ZMw_VKwkGvjJ";
+
+// Task U46d (U46c-D1 (a)). The two constants above are this repository's
+// own Production project, so the Production check below only makes sense
+// for deployments of this repository. Someone else's copy, deployed from
+// their own repository, has its own Production project and must not be
+// stopped for not using this one.
+//
+// Vercel sets VERCEL_GIT_REPO_OWNER and VERCEL_GIT_REPO_SLUG itself; no
+// one has to add a setting. And the 2026-09-27 lesson holds: a variable
+// that goes missing must not switch a protection off quietly. So the
+// check is skipped only when BOTH names are present and name another
+// repository. If either is absent, the deployment is treated as this
+// repository's and checked as before.
+export const THIS_REPOSITORY = { owner: "adriatic", slug: "pactresearch-web" };
+
+export function isOtherRepository(
+  env: Record<string, string | undefined>,
+): boolean {
+  const owner = env.VERCEL_GIT_REPO_OWNER?.trim().toLowerCase();
+  const slug = env.VERCEL_GIT_REPO_SLUG?.trim().toLowerCase();
+  if (!owner || !slug) return false;
+  return owner !== THIS_REPOSITORY.owner || slug !== THIS_REPOSITORY.slug;
+}
 
 const DATABASE_SPLIT_WHY =
   "Preview and Production must use separate Supabase projects, so nothing done while testing a Preview can touch Production data (task 67)";
@@ -140,7 +163,11 @@ export function databaseSplitProblems(
       why: DATABASE_SPLIT_WHY,
     });
   }
-  if (env.VERCEL_ENV === "production" && !isProductionProject) {
+  if (
+    env.VERCEL_ENV === "production" &&
+    !isProductionProject &&
+    !isOtherRepository(env)
+  ) {
     problems.push({
       name: "NEXT_PUBLIC_SUPABASE_URL",
       detail:

@@ -288,3 +288,83 @@ describe("Preview does not use Production's publishable key", () => {
     expect(text).not.toContain(PRODUCTION_SUPABASE_PUBLISHABLE_KEY);
   });
 });
+
+// Task U46d (U46c-D1 (a)): the Production check is this repository's own.
+// Owner and name are written out here, not imported, so these tests also
+// run against the code from before the change.
+describe("the Production check applies to this repository's deployments only", () => {
+  const PROD_URL = `https://${PRODUCTION_SUPABASE_REF}.supabase.co`;
+  const OTHER_URL = "https://abcdefghijklmnopqrst.supabase.co";
+
+  function production(
+    url: string,
+    owner: string | undefined,
+    slug: string | undefined,
+  ) {
+    return {
+      ...completeEnv(),
+      NEXT_PUBLIC_SUPABASE_URL: url,
+      VERCEL_ENV: "production",
+      VERCEL_GIT_REPO_OWNER: owner,
+      VERCEL_GIT_REPO_SLUG: slug,
+    };
+  }
+
+  test("this repository's Production build on another project still stops", () => {
+    const problems = findEnvProblems(
+      production(OTHER_URL, "adriatic", "pactresearch-web"),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0].name).toBe("NEXT_PUBLIC_SUPABASE_URL");
+    expect(problems[0].detail).toMatch(/other than Production's/);
+  });
+
+  test("this repository's Production build on its own project passes", () => {
+    expect(
+      findEnvProblems(production(PROD_URL, "adriatic", "pactresearch-web")),
+    ).toEqual([]);
+  });
+
+  test("the comparison ignores letter case and spaces", () => {
+    expect(
+      findEnvProblems(production(OTHER_URL, " Adriatic ", "PactResearch-Web")),
+    ).toHaveLength(1);
+  });
+
+  test("another owner's Production build is not checked", () => {
+    expect(
+      findEnvProblems(
+        production(OTHER_URL, "someone-else", "pactresearch-web"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a copy under another name is not checked", () => {
+    expect(
+      findEnvProblems(production(OTHER_URL, "adriatic", "my-pact-copy")),
+    ).toEqual([]);
+  });
+
+  test("with either repository variable missing, the check still runs", () => {
+    for (const [owner, slug] of [
+      [undefined, undefined],
+      ["someone-else", undefined],
+      [undefined, "my-pact-copy"],
+      ["", ""],
+    ] as const) {
+      expect(findEnvProblems(production(OTHER_URL, owner, slug))).toHaveLength(
+        1,
+      );
+    }
+  });
+
+  test("another repository's Preview checks are unchanged", () => {
+    const env = {
+      ...production(PROD_URL, "someone-else", "my-pact-copy"),
+      VERCEL_ENV: "preview",
+    };
+    expect(findEnvProblems(env).map((p) => p.name)).toEqual([
+      "NEXT_PUBLIC_SUPABASE_URL",
+    ]);
+  });
+});
