@@ -1,5 +1,13 @@
 @AGENTS.md
 
+## Before anything else in every task: repair the reports cache
+
+```bash
+cd "$HOME/CC reports and tasks" && git fetch -q origin && git show origin/main:repair-cache.sh | bash
+```
+
+Put its last line ("Cache: ...") in the report. If it prints a `NOTE` or `STOP` line, say so there; do not force anything. Then come back to this repository's folder.
+
 ## Working rules
 
 These rules hold in every session: on Nik's Mac ("Mac mode") and in a cloud

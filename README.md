@@ -13,7 +13,7 @@ Status: in use by its author, and open source under the MIT licence. Sign-in is 
 - exporting a notebook to a `.pact` file and importing it again;
 - an admin page for app-wide settings, for people marked as admins in the database.
 
-**https://pact-web.pactresearch.net is the author's own deployment**, not a public service. To run your own, see "Run it locally" below; a full guide, [INSTALL.md](INSTALL.md), is coming (the link works once it is added). Its dashboard settings (Supabase, Resend, Vercel) are recorded in [docs/dashboard-settings.md](docs/dashboard-settings.md) as an example.
+**https://pact-web.pactresearch.net is the author's own deployment**, not a public service. To run your own, follow [INSTALL.md](INSTALL.md): what you need, every setting, the database, deploying and the tests. "Run it locally" below is the short version. Its dashboard settings (Supabase, Resend, Vercel) are recorded in [docs/dashboard-settings.md](docs/dashboard-settings.md) as an example.
 
 To report a security problem privately: [SECURITY.md](SECURITY.md). Licence: MIT, see [LICENSE](LICENSE).
 
