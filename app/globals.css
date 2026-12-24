@@ -419,11 +419,105 @@ select.toolbar-select:disabled {
   width: 112px;
   flex-shrink: 0;
   height: 100%;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--notebook-bar-bg);
   border-right: 1px solid var(--divider);
-  padding: 8px 6px;
   box-sizing: border-box;
+}
+
+/* Task U31b: the entries scroll on their own; the "+" below stays put. */
+.notebook-bar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 8px 6px;
+}
+
+.notebook-bar-foot {
+  flex-shrink: 0;
+  padding: 6px;
+  border-top: 1px solid var(--divider);
+}
+
+/* U31a-D9: big enough to see and hit easily (the full width of the bar,
+   48px tall, well past the 44px touch target guideline). */
+.notebook-bar-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 48px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 30px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.notebook-bar-add:hover {
+  background: var(--button-hover);
+}
+
+.notebook-bar-add:focus-visible,
+.explorer-unit-edge:focus-visible,
+.explorer-unit-handle:focus-visible {
+  outline: 2px solid var(--book-cover-selected);
+  outline-offset: 1px;
+}
+
+/* Task U31b, 1-D2: the Explorer's right edge (drag left to shrink the
+   Notebook bar and the Explorer away) and, once shrunk, the handle at the
+   screen's left edge (drag right, or click, to bring them back). */
+.explorer-unit-edge {
+  width: 6px;
+  flex-shrink: 0;
+  height: 100%;
+  background: var(--divider);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.explorer-unit-handle {
+  width: 20px;
+  flex-shrink: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-right: 1px solid var(--divider);
+  border-radius: 0;
+  background: var(--notebook-bar-bg);
+  color: var(--text-secondary);
+  font-size: 22px;
+  font-weight: 700;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.explorer-unit-handle:hover {
+  background: var(--button-hover);
+}
+
+/* Task U31b, 3-D1: the Explorer's heading and the current Notebook row (2)
+   stay at the top while a long list of discussions scrolls under them. */
+.explorer-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  height: 32px;
+  line-height: 32px;
+  background: var(--background);
+}
+
+.explorer-notebook-row {
+  position: sticky;
+  top: 32px;
+  z-index: 1;
 }
 
 .notebook-bar-list {

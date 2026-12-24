@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { coverLetters, resolveCurrentNotebookId } from "@/lib/notebookBar";
+import {
+  coverLetters,
+  resolveCurrentNotebookId,
+  sortForNotebookBar,
+} from "@/lib/notebookBar";
 
 // Task U31a: area 10.1's stand-in cover letters (question C25 still open).
 describe("coverLetters", () => {
@@ -38,5 +42,37 @@ describe("resolveCurrentNotebookId", () => {
   });
   test("no notebooks: none", () => {
     expect(resolveCurrentNotebookId([], "a", "a")).toBeNull();
+  });
+});
+
+// Task U31b, U31a-D3: alphabetical, ignoring letter case.
+describe("sortForNotebookBar", () => {
+  const nb = (id: string, name: string | null) => ({ id, name });
+  test("alphabetical by name, ignoring letter case", () => {
+    const sorted = sortForNotebookBar([
+      nb("1", "Research"),
+      nb("2", "beta blockers"),
+      nb("3", "Clinical Trials"),
+      nb("4", "Aspirin"),
+    ]);
+    expect(sorted.map((n) => n.name)).toEqual([
+      "Aspirin",
+      "beta blockers",
+      "Clinical Trials",
+      "Research",
+    ]);
+  });
+  test("a notebook with no name sorts as Untitled notebook", () => {
+    const sorted = sortForNotebookBar([
+      nb("1", "Zeta"),
+      nb("2", null),
+      nb("3", "Alpha"),
+    ]);
+    expect(sorted.map((n) => n.id)).toEqual(["3", "2", "1"]);
+  });
+  test("equal names keep a stable order by id, and the input is not changed", () => {
+    const input = [nb("b", "Same"), nb("a", "same")];
+    expect(sortForNotebookBar(input).map((n) => n.id)).toEqual(["a", "b"]);
+    expect(input.map((n) => n.id)).toEqual(["b", "a"]);
   });
 });

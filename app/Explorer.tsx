@@ -753,7 +753,9 @@ export function Explorer({
 
   return (
     <section>
-      <h2>Explorer</h2>
+      {/* Task U31b, 3-D1: the heading and the Notebook row stay at the
+          top while a long list of discussions scrolls (globals.css). */}
+      <h2 className="explorer-heading">Explorer</h2>
       {deleteError && <p>{deleteError}</p>}
       {exportError && <p>{exportError}</p>}
       <RenameDialog
@@ -818,13 +820,18 @@ export function Explorer({
               <div
                 key={item.getId()}
                 {...item.getProps()}
+                className="explorer-notebook-row"
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
                   padding: `4px 8px 4px ${paddingLeft}px`,
                   cursor: "pointer",
-                  background: isSelected ? "var(--selected)" : "transparent",
+                  // Opaque, not transparent (task U31b): the row is
+                  // sticky, and discussions scroll under it.
+                  background: isSelected
+                    ? "var(--selected)"
+                    : "var(--background)",
                 }}
               >
                 <span

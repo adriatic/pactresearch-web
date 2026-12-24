@@ -5,8 +5,9 @@ import { contextSummary } from "./contextSummary";
 import { useHistoryPlan } from "./useHistoryPlan";
 import type { ContextChoice } from "@/lib/historyPlan";
 import { useRef, useState } from "react";
-import { Group, Panel, Separator } from "react-resizable-panels";
-import { NotebookCreator } from "./NotebookCreator";
+import { ExplorerUnit } from "./ExplorerUnit";
+import { AboutDialog, type AboutBuild } from "./AboutDialog";
+import { EXPLORER_WIDTH } from "@/lib/explorerUnit";
 import { Explorer } from "./Explorer";
 import { NotebookBar, type NotebookBarEntry } from "./NotebookBar";
 import {
@@ -67,17 +68,12 @@ import {
 // (task 33) -- the per-notebook system prompt editor, the first of these
 // four to be wired.
 //
-// The sidebar/main-panel split uses react-resizable-panels. (The
-// composer/discussion-content split used it too until task U20a, which
-// moved it to ComposerSplit.tsx: there the library's percentage sizes
-// drifted with the iPad keyboard.) It uses react-resizable-panels (Group/Panel/Separator — this app's
-// installed version, v4, renamed from the older PanelGroup/
-// PanelResizeHandle names still shown in a lot of older docs/tutorials)
-// rather than hand-rolled drag math: zero dependencies, 22M+ weekly
-// downloads, published days before this was written. minSize/maxSize are
-// plain pixel values — session-only, matching 3.13 decision 4's
-// still-deferred persisted-UI-preference boundary (no localStorage/
-// defaultLayout wiring here).
+// The sidebar/main-panel split used react-resizable-panels until task
+// U31b, which made the Notebook bar and the Explorer one unit of fixed
+// width that is shrunk away or brought back whole (ExplorerUnit.tsx), so
+// there is no free width left to drag. (The composer/discussion-content
+// split moved to ComposerSplit.tsx in task U20a.) The package is still
+// listed in package.json; nothing in app/ imports it any more.
 // Task 75 follow-up. react-resizable-panels gives every Panel inside a
 // vertical Group `touch-action: pan-x` (react-resizable-panels.js, Panel
 // and Group render, "see issues/662"), applied after our own style prop so
@@ -100,8 +96,12 @@ function TouchScroll({ children }: { children: React.ReactNode }) {
 
 export function Workspace({
   initialDiscussionId,
+  build,
 }: {
   initialDiscussionId: string | null;
+  // Task U31b, 1.2-D1: the version the old version line showed, for the
+  // About window.
+  build: AboutBuild;
 }) {
   const [activeDiscussionId, setActiveDiscussionId] = useState<string | null>(
     initialDiscussionId,
@@ -412,6 +412,16 @@ export function Workspace({
   // header buttons that were placeholders until now.
   const [showNewNotebook, setShowNewNotebook] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  // Task U31b, 1.2-D1: the About window (pact-web's name and version).
+  const [showAbout, setShowAbout] = useState(false);
+  // New Notebook in the Top bar and, since task U31b (U31a-D9), the "+" at
+  // the foot of the Notebook bar: the very same action. Task 95: it
+  // clears the "deleted in another tab" notice too, even if the dialog is
+  // then cancelled.
+  function openNewNotebook() {
+    setGoneNotice(null);
+    setShowNewNotebook(true);
+  }
   // Task D17k. Account opened from a refused key's "Open Account → Keys"
   // shows Keys; opened from the header it shows the tab it showed last.
   const [accountTab, setAccountTab] = useState<"keys" | undefined>(undefined);
@@ -576,108 +586,74 @@ export function Workspace({
           llm.reread();
         }}
       />
+      {showAbout && (
+        <AboutDialog build={build} onClose={() => setShowAbout(false)} />
+      )}
       <PactDropZone
         onFiles={(files) => void runImport(files, { fromDrop: true })}
       />
       {/* Task 75: the visible height, not 100vh -- on an iPad 100vh
           ignores the on-screen keyboard. See useVisibleViewportHeight. */}
-      {/* Task U31a: area 10, the Notebook bar, as a fixed column at the
-          far left; the resizable Explorer and work area to its right are
-          unchanged. */}
+      {/* Task U31b (design article "pact-web redesign"): the Notebook bar
+          (10) and the Explorer (1) are one unit of fixed width (1-D1),
+          shrunk away together by dragging the Explorer's right edge to
+          the left and brought back with the handle left behind (1-D2).
+          The Explorer hint panel (1.1) is gone (1.1-D1): the Explorer
+          takes the unit's whole height, and a long list of discussions
+          scrolls inside it (3-D1). */}
       <div
+        data-workspace
         style={{
           display: "flex",
           height: "var(--visible-height, 100dvh)",
         }}
       >
-        <NotebookBar
-          notebooks={barNotebooks}
-          currentNotebookId={currentNotebookId}
-          onChoose={handleNotebookChosenInBar}
-        />
-        <Group
-          orientation="horizontal"
-          style={{ height: "100%", flex: 1, minWidth: 0 }}
-        >
-          <Panel defaultSize={280} minSize={180} maxSize={560}>
-            {/* Task 43 item 2. The Explorer/NotebookCreator boundary was a
-              plain <hr />: the two shared the sidebar with no way to trade
-              space between them, so a notebook list of any real length
-              pushed the creator form off the bottom, and the tree still
-              could not be grown to use the room it needed.
-
-              Nested INSIDE the sidebar panel rather than added to the
-              outer horizontal Group -- as siblings of the main panel these
-              two would have become a third and fourth column, not a
-              vertical split of the sidebar. The outer panel therefore
-              drops its own overflowY; each inner panel scrolls itself, so
-              the separator stays put instead of scrolling away with the
-              tree. minHeight: 0 for the same reason the composer/content
-              Group below needs it -- without it a flex child is floored at
-              its content height and the Group cannot shrink. */}
-            <Group
-              orientation="vertical"
-              style={{ height: "100%", minHeight: 0 }}
-            >
-              <Panel minSize={96}>
-                <TouchScroll>
-                  <Explorer
-                    activeDiscussionId={activeDiscussionId}
-                    selectedNotebookId={selectedNotebookId}
-                    onSelect={handleDiscussionSelected}
-                    onNotebookSelected={handleNotebookSelected}
-                    onNotebookDeleted={handleNotebookDeleted}
-                    onDiscussionDeleted={handleDiscussionDeleted}
-                    onDiscussionRenamed={handleDiscussionRenamed}
-                    onNotebookRenamed={handleNotebookRenamed}
-                    onDiscussionCreated={handleDiscussionCreated}
-                    isRunning={execution.loading}
-                    refetchToken={discussionListRefetchToken}
-                    onOpenItemGone={handleOpenItemGone}
-                    onNotebookCountChange={setNotebookCount}
-                    chosenNotebookId={chosenNotebookId}
-                    onNotebooksChange={(notebooks, current) => {
-                      setBarNotebooks(notebooks);
-                      setCurrentNotebookId(current);
-                    }}
-                  />
-                </TouchScroll>
-              </Panel>
-              {/* Same 4px/#ccc treatment as the other two separators;
-                row-resize because this Group stacks vertically. */}
-              <Separator
-                style={{
-                  height: 4,
-                  cursor: "row-resize",
-                  background: "var(--divider)",
+        <ExplorerUnit>
+          <NotebookBar
+            notebooks={barNotebooks}
+            currentNotebookId={currentNotebookId}
+            onChoose={handleNotebookChosenInBar}
+            onNewNotebook={openNewNotebook}
+          />
+          <div
+            data-explorer-column
+            style={{ width: EXPLORER_WIDTH, flexShrink: 0, height: "100%" }}
+          >
+            <TouchScroll>
+              <Explorer
+                activeDiscussionId={activeDiscussionId}
+                selectedNotebookId={selectedNotebookId}
+                onSelect={handleDiscussionSelected}
+                onNotebookSelected={handleNotebookSelected}
+                onNotebookDeleted={handleNotebookDeleted}
+                onDiscussionDeleted={handleDiscussionDeleted}
+                onDiscussionRenamed={handleDiscussionRenamed}
+                onNotebookRenamed={handleNotebookRenamed}
+                onDiscussionCreated={handleDiscussionCreated}
+                isRunning={execution.loading}
+                refetchToken={discussionListRefetchToken}
+                onOpenItemGone={handleOpenItemGone}
+                onNotebookCountChange={setNotebookCount}
+                chosenNotebookId={chosenNotebookId}
+                onNotebooksChange={(notebooks, current) => {
+                  setBarNotebooks(notebooks);
+                  setCurrentNotebookId(current);
                 }}
               />
-              <Panel defaultSize={220} minSize={96}>
-                <TouchScroll>
-                  <NotebookCreator
-                    selectedNotebookId={selectedNotebookId}
-                    onNotebookCreated={handleNotebookCreated}
-                    onDiscussionCreated={handleDiscussionCreated}
-                  />
-                </TouchScroll>
-              </Panel>
-            </Group>
-          </Panel>
-          <Separator
-            style={{
-              width: 4,
-              cursor: "col-resize",
-              background: "var(--divider)",
-            }}
-          />
-          <Panel
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-            }}
-          >
-            {/* Task 44 item C removed the visible "Switched in X.Xs" text --
+            </TouchScroll>
+          </div>
+        </ExplorerUnit>
+        <div
+          data-work-area
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
+          {/* Task 44 item C removed the visible "Switched in X.Xs" text --
               dev-era instrumentation that a user has no use for. The
               measurement itself stays, as a data attribute, because it
               was never only a display: nine E2E specs waited on that text
@@ -694,38 +670,32 @@ export function Workspace({
               switch-timing-indicator.spec.ts can still assert its actual
               invariant -- that the value updates on each subsequent
               switch -- instead of having that coverage deleted. */}
-            {/* Task 85: a flex row with a real gap and a 12px inset, so the
+          {/* Task 85: a flex row with a real gap and a 12px inset, so the
               buttons stand apart (the old {" "} text spaces gave about 4px)
               and PACT lines up with the discussion name below it. It
               still wraps when the window is too narrow for one line. */}
-            <header
-              style={{
-                flexShrink: 0,
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: "6px 10px",
-                padding: "6px 12px",
-              }}
-              data-switch-ms={
-                execution.lastSwitchDurationMs === null
-                  ? undefined
-                  : Math.round(execution.lastSwitchDurationMs)
-              }
-            >
-              <strong>PACT</strong>{" "}
-              {/* Task 95: pressing New Notebook clears the notice too,
+          <header
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "6px 10px",
+              padding: "6px 12px",
+            }}
+            data-switch-ms={
+              execution.lastSwitchDurationMs === null
+                ? undefined
+                : Math.round(execution.lastSwitchDurationMs)
+            }
+          >
+            <strong>PACT</strong>{" "}
+            {/* Task 95: pressing New Notebook clears the notice too,
                 even if the dialog is then cancelled. */}
-              <button
-                type="button"
-                onClick={() => {
-                  setGoneNotice(null);
-                  setShowNewNotebook(true);
-                }}
-              >
-                New Notebook
-              </button>{" "}
-              {/* Acts on whatever discussion is currently selected, using
+            <button type="button" onClick={openNewNotebook}>
+              New Notebook
+            </button>{" "}
+            {/* Acts on whatever discussion is currently selected, using
                 whatever content is in that discussion's composer. Disabled
                 with no discussion selected (matching how the other header
                 buttons gate on their own applicability) or with nothing
@@ -735,21 +705,21 @@ export function Workspace({
                 restored draft with no separate wiring. This is the sole
                 run trigger — see Composer.tsx for why the composer no
                 longer has one of its own. */}
-              <button type="button" onClick={runWithChoice} disabled={!canRun}>
-                {execution.loading ? "Running..." : "Run"}
-              </button>{" "}
-              <button type="button" onClick={() => void handleImportClick()}>
-                Import
-              </button>{" "}
-              <input
-                ref={importFileInputRef}
-                type="file"
-                accept=".pact"
-                multiple
-                style={{ display: "none" }}
-                onChange={handleImportFileSelected}
-              />{" "}
-              {/* Disabled with no active discussion, matching the other
+            <button type="button" onClick={runWithChoice} disabled={!canRun}>
+              {execution.loading ? "Running..." : "Run"}
+            </button>{" "}
+            <button type="button" onClick={() => void handleImportClick()}>
+              Import
+            </button>{" "}
+            <input
+              ref={importFileInputRef}
+              type="file"
+              accept=".pact"
+              multiple
+              style={{ display: "none" }}
+              onChange={handleImportFileSelected}
+            />{" "}
+            {/* Disabled with no active discussion, matching the other
                 header buttons' own gating -- execution.notebookId is only
                 ever set once a discussion's own load resolves (see
                 useDiscussionExecution.ts), so this can't be enabled ahead
@@ -761,17 +731,17 @@ export function Workspace({
                 for about a second after Task 84's "deleted in another
                 tab" message. activeDiscussionId is cleared in the same
                 render as the message. */}
-              <button
-                type="button"
-                onClick={() => setShowSettings(true)}
-                disabled={!activeDiscussionId || !execution.notebookId}
-              >
-                Settings
-              </button>{" "}
-              <button type="button" onClick={() => setShowAccount(true)}>
-                Account
-              </button>{" "}
-              {/* Task 81 Stage 2. Which service answers the next run, with
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              disabled={!activeDiscussionId || !execution.notebookId}
+            >
+              Settings
+            </button>{" "}
+            <button type="button" onClick={() => setShowAccount(true)}>
+              Account
+            </button>{" "}
+            {/* Task 81 Stage 2. Which service answers the next run, with
                 the model the tier means there, as in pact-mac's composer
                 toolbar. Claude is the default; the choice is saved on the
                 user, like the tier.
@@ -782,85 +752,93 @@ export function Workspace({
                 first line and moved the dropdown alone to the start of a
                 second one, under PACT, where it was not found. The visible
                 "Provider:" says what the box is. */}
-              <span
-                data-model-controls
+            <span
+              data-model-controls
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 10,
+                whiteSpace: "nowrap",
+                verticalAlign: "middle",
+              }}
+            >
+              <button type="button" onClick={() => setShowModelTier(true)}>
+                Model
+              </button>
+              <label
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: 10,
-                  whiteSpace: "nowrap",
-                  verticalAlign: "middle",
+                  gap: 6,
                 }}
               >
-                <button type="button" onClick={() => setShowModelTier(true)}>
-                  Model
-                </button>
-                <label
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
+                Provider:
+                {/* Task 85: grey like the buttons beside it (globals.css). */}
+                <select
+                  className="toolbar-select"
+                  aria-label="Provider"
+                  value={llm.provider}
+                  disabled={llm.saving}
+                  onChange={(e) => {
+                    if (isLlmProviderId(e.target.value)) {
+                      void llm.choose(e.target.value);
+                    }
                   }}
                 >
-                  Provider:
-                  {/* Task 85: grey like the buttons beside it (globals.css). */}
-                  <select
-                    className="toolbar-select"
-                    aria-label="Provider"
-                    value={llm.provider}
-                    disabled={llm.saving}
-                    onChange={(e) => {
-                      if (isLlmProviderId(e.target.value)) {
-                        void llm.choose(e.target.value);
-                      }
-                    }}
-                  >
-                    {(["anthropic", "openai"] as const).map((id) => (
-                      <option key={id} value={id}>
-                        {LLM_PROVIDERS[id].label} · {tierModel(llm.tier, id)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </span>{" "}
-              {llm.error && (
-                <span role="alert" style={{ color: "var(--danger)" }}>
-                  {llm.error}
-                </span>
-              )}{" "}
-              <ImportStatus
-                progress={importProgress}
-                summary={importSummary}
-                onDismiss={() => setImportSummary(null)}
-              />
-            </header>
-            {/* Task 37: pact-mac's discussion-name/run-status row, which sits
+                  {(["anthropic", "openai"] as const).map((id) => (
+                    <option key={id} value={id}>
+                      {LLM_PROVIDERS[id].label} · {tierModel(llm.tier, id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </span>{" "}
+            {llm.error && (
+              <span role="alert" style={{ color: "var(--danger)" }}>
+                {llm.error}
+              </span>
+            )}{" "}
+            <ImportStatus
+              progress={importProgress}
+              summary={importSummary}
+              onDismiss={() => setImportSummary(null)}
+            />
+            {/* Task U31b, 1.2-D2: About, at the Top bar's right end. */}
+            <button
+              type="button"
+              style={{ marginLeft: "auto" }}
+              onClick={() => setShowAbout(true)}
+            >
+              About
+            </button>
+          </header>
+          {/* Task 37: pact-mac's discussion-name/run-status row, which sits
               directly above the composer. Deliberately a sibling ABOVE the
               vertical Group rather than a child of the composer's own
               Panel: inside that Panel it would eat into the composer's
               draggable 140px and could be dragged out of existence
               entirely, and it isn't itself resizable content. flexShrink
               comes from the component's own root. */}
-            {goneNotice ? (
-              <GoneNotice notice={goneNotice} notebookCount={notebookCount} />
-            ) : (
-              <>
-                <ComposerHeader
-                  discussionId={activeDiscussionId}
-                  discussionName={execution.discussionName}
-                  // The same `loading` that already gates the Run button above,
-                  // so the status dot and the Run button can never disagree
-                  // about whether this discussion is running.
-                  isRunning={execution.loading}
+          {goneNotice ? (
+            <GoneNotice notice={goneNotice} notebookCount={notebookCount} />
+          ) : (
+            <>
+              <ComposerHeader
+                discussionId={activeDiscussionId}
+                discussionName={execution.discussionName}
+                // The same `loading` that already gates the Run button above,
+                // so the status dot and the Run button can never disagree
+                // about whether this discussion is running.
+                isRunning={execution.loading}
+              />
+              {runKeyProvider && execution.executionError && (
+                <RunKeyError
+                  message={execution.executionError}
+                  onOpenKeys={openAccountKeys}
+                  onDismiss={execution.dismissExecutionError}
                 />
-                {runKeyProvider && execution.executionError && (
-                  <RunKeyError
-                    message={execution.executionError}
-                    onOpenKeys={openAccountKeys}
-                    onDismiss={execution.dismissExecutionError}
-                  />
-                )}
-                {/* Task U20a: the composer and the discussion content, with a
+              )}
+              {/* Task U20a: the composer and the discussion content, with a
               drag handle between them (ComposerSplit). The composer is as
               tall as its prompt, up to a cap, until the handle is dragged;
               the response panel takes the rest. This replaces a nested
@@ -869,91 +847,90 @@ export function Workspace({
               leaving Nik's iPad at a fixed 76/24 split. A dragged size
               lasts for this page only, as the sidebar split does --
               persisting layouts stays behind 3.13 decision 4. */}
-                <ComposerSplit
-                  composerNaturalHeight={composerNaturalHeight}
-                  composer={
-                    <Composer
-                      discussionId={activeDiscussionId}
-                      content={execution.content}
-                      contentVersion={execution.contentVersion}
-                      onContentChange={execution.setContent}
-                      // Guarded by the same `canRun` as the Run button, so a
-                      // Cmd+Enter with an empty composer, no discussion, or a
-                      // run already in flight does nothing -- it does not queue
-                      // a second run or fight the execution lock.
-                      onSubmit={() => {
-                        if (canRun) runWithChoice();
+              <ComposerSplit
+                composerNaturalHeight={composerNaturalHeight}
+                composer={
+                  <Composer
+                    discussionId={activeDiscussionId}
+                    content={execution.content}
+                    contentVersion={execution.contentVersion}
+                    onContentChange={execution.setContent}
+                    // Guarded by the same `canRun` as the Run button, so a
+                    // Cmd+Enter with an empty composer, no discussion, or a
+                    // run already in flight does nothing -- it does not queue
+                    // a second run or fight the execution lock.
+                    onSubmit={() => {
+                      if (canRun) runWithChoice();
+                    }}
+                    placeholderOverride={followUpHint}
+                    focusToken={composerFocusToken}
+                    onNaturalHeightChange={setComposerNaturalHeight}
+                  />
+                }
+                below={
+                  historyPlan?.showHint && (
+                    <div
+                      data-context-line
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        padding: "4px 8px",
+                        fontSize: "0.85em",
+                        color: "var(--text-secondary)",
                       }}
-                      placeholderOverride={followUpHint}
-                      focusToken={composerFocusToken}
-                      onNaturalHeightChange={setComposerNaturalHeight}
-                    />
-                  }
-                  below={
-                    historyPlan?.showHint && (
-                      <div
-                        data-context-line
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                          gap: 8,
-                          padding: "4px 8px",
-                          fontSize: "0.85em",
-                          color: "var(--text-secondary)",
-                        }}
+                    >
+                      <span data-context-summary>
+                        {contextChoice ? "Your choice. " : ""}
+                        {contextSummary(historyPlan)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowContextDialog(true)}
                       >
-                        <span data-context-summary>
-                          {contextChoice ? "Your choice. " : ""}
-                          {contextSummary(historyPlan)}
-                        </span>
+                        Choose…
+                      </button>
+                      {contextChoice && (
                         <button
                           type="button"
-                          onClick={() => setShowContextDialog(true)}
+                          onClick={() => setContextChoice(undefined)}
                         >
-                          Choose…
+                          Send all turns
                         </button>
-                        {contextChoice && (
-                          <button
-                            type="button"
-                            onClick={() => setContextChoice(undefined)}
-                          >
-                            Send all turns
-                          </button>
-                        )}
-                      </div>
-                    )
-                  }
-                  response={
-                    <TouchScroll>
-                      <DiscussionContent
-                        discussionId={activeDiscussionId}
-                        history={execution.history}
-                        streamedResponse={execution.streamedResponse}
-                        streamedResponseCreatedAt={
-                          execution.streamedResponseCreatedAt
-                        }
-                        isStreaming={execution.isStreaming}
-                        // Same `loading` as the Run button and ComposerHeader's
-                        // status dot -- task 42 Part C reuses it rather than
-                        // introducing a third source of truth for "is it running".
-                        isRunning={execution.loading}
-                        onContinue={handleContinue}
-                        onAskAbout={handleAskAbout}
-                        // Task D17k: a refused key is shown above the
-                        // composer instead (RunKeyError), not here too.
-                        executionError={
-                          runKeyProvider ? null : execution.executionError
-                        }
-                        notebookCount={notebookCount}
-                      />
-                    </TouchScroll>
-                  }
-                />
-              </>
-            )}
-          </Panel>
-        </Group>
+                      )}
+                    </div>
+                  )
+                }
+                response={
+                  <TouchScroll>
+                    <DiscussionContent
+                      discussionId={activeDiscussionId}
+                      history={execution.history}
+                      streamedResponse={execution.streamedResponse}
+                      streamedResponseCreatedAt={
+                        execution.streamedResponseCreatedAt
+                      }
+                      isStreaming={execution.isStreaming}
+                      // Same `loading` as the Run button and ComposerHeader's
+                      // status dot -- task 42 Part C reuses it rather than
+                      // introducing a third source of truth for "is it running".
+                      isRunning={execution.loading}
+                      onContinue={handleContinue}
+                      onAskAbout={handleAskAbout}
+                      // Task D17k: a refused key is shown above the
+                      // composer instead (RunKeyError), not here too.
+                      executionError={
+                        runKeyProvider ? null : execution.executionError
+                      }
+                      notebookCount={notebookCount}
+                    />
+                  </TouchScroll>
+                }
+              />
+            </>
+          )}
+        </div>
       </div>
     </>
   );

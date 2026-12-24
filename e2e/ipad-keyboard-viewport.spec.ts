@@ -170,7 +170,7 @@ test("with the keyboard open the workspace fits the visible area and the compose
 }) => {
   await openNewDiscussion(page, context, "fit");
 
-  const workspace = page.locator("[data-group]").first();
+  const workspace = page.locator("[data-workspace]"); // task U31b: was [data-group]
   const prompt = page.getByLabel("Prompt");
 
   expect((await workspace.boundingBox())!.height).toBe(
@@ -218,7 +218,7 @@ test("a document left scrolled by the keyboard is put back when the keyboard clo
 }) => {
   await openNewDiscussion(page, context, "stranded");
 
-  const workspace = page.locator("[data-group]").first();
+  const workspace = page.locator("[data-workspace]"); // task U31b: was [data-group]
   const prompt = page.getByLabel("Prompt");
   await prompt.tap();
   await setKeyboard(page, true);

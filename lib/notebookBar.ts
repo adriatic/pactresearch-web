@@ -41,6 +41,26 @@ export function resolveCurrentNotebookId(
   return notebookIds[0] ?? null;
 }
 
+// Task U31b, decision U31a-D3: the Notebook bar lists the notebooks
+// alphabetically by name, ignoring letter case. A notebook with no name
+// sorts under the name it is shown with, "Untitled notebook"; equal names
+// keep a stable order by id.
+export function sortForNotebookBar<
+  T extends { id: string; name: string | null },
+>(notebooks: readonly T[]): T[] {
+  const collator = new Intl.Collator(undefined, {
+    sensitivity: "base",
+    numeric: true,
+  });
+  return [...notebooks].sort(
+    (a, b) =>
+      collator.compare(
+        a.name || "Untitled notebook",
+        b.name || "Untitled notebook",
+      ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
 // Decision U31a brief, item 8: the choice is remembered in this browser
 // only (localStorage), never in the database.
 export const CURRENT_NOTEBOOK_STORAGE_KEY = "pact:notebookBar:currentNotebook";

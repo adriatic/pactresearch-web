@@ -9,6 +9,11 @@ import {
   type Seeded,
 } from "./themeHelpers";
 
+// Task U31b (prototype P2) adds: the bar lists the notebooks
+// alphabetically, ignoring letter case (U31a-D3); a "+" at its foot makes
+// a notebook exactly as New Notebook does (U31a-D9); with many notebooks
+// the bar scrolls on its own and the "+" stays in view.
+//
 // Task U31a (pact-web redesign, first prototype). Area 10, the Notebook bar,
 // and area 10.1, each notebook's book. Area numbers are those of Claude.ai's
 // design article "pact-web redesign":
@@ -67,6 +72,16 @@ async function seedLibrary(
 }
 
 const bar = (page: Page) => page.getByRole("navigation", { name: "Notebooks" });
+// The notebooks' entries only, not the "+" at the bar's foot.
+const entries = (page: Page) => bar(page).locator("button[data-notebook-id]");
+const addButton = (page: Page) =>
+  bar(page).getByRole("button", { name: "Add notebook", exact: true });
+const ALPHABETICAL = [
+  "Clinical Trials",
+  "Drug Interactions",
+  "Gabapentin",
+  "Research",
+];
 const barEntry = (page: Page, name: string) =>
   bar(page).getByRole("button", { name, exact: true });
 const treeRow = (page: Page, name: string) =>
@@ -75,7 +90,7 @@ const treeRow = (page: Page, name: string) =>
 async function openWorkspace(page: Page) {
   await page.goto("/");
   await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
-  await expect(bar(page).getByRole("button")).not.toHaveCount(0, {
+  await expect(entries(page)).not.toHaveCount(0, {
     timeout: 15_000,
   });
 }
@@ -106,16 +121,13 @@ test("choosing a notebook in the Notebook bar shows only that notebook in the Ex
   const lib = await seedLibrary(context, "u31a-choose");
   await openWorkspace(page);
 
-  // All four notebooks are in the bar, one entry each.
-  await expect(bar(page).getByRole("button")).toHaveCount(4);
-  for (const name of [
-    "Gabapentin",
-    "Clinical Trials",
-    "Drug Interactions",
-    "Research",
-  ]) {
-    await expect(barEntry(page, name)).toHaveCount(1);
-  }
+  // All four notebooks are in the bar, one entry each, alphabetically
+  // (task U31b, U31a-D3), not in the order they were made (Gabapentin
+  // first, Research last).
+  await expect(entries(page)).toHaveCount(4);
+  expect(
+    await bar(page).locator(".notebook-bar-name").allTextContents(),
+  ).toEqual(ALPHABETICAL);
 
   await barEntry(page, "Clinical Trials").click();
   await expect(barEntry(page, "Clinical Trials")).toHaveAttribute(
@@ -176,10 +188,9 @@ test("the Notebook bar works with the keyboard", async ({ page, context }) => {
   const lib = await seedLibrary(context, "u31a-keys");
   await openWorkspace(page);
 
-  // The bar lists notebooks in the Explorer's own order (newest first,
-  // GET /api/notebooks); read it rather than assume it.
+  // Task U31b (U31a-D3): alphabetical order.
   const names = await bar(page).locator(".notebook-bar-name").allTextContents();
-  expect(names).toHaveLength(4);
+  expect(names).toEqual(ALPHABETICAL);
   const [first, second, third, last] = names;
 
   await barEntry(page, first).focus();
@@ -216,7 +227,7 @@ test("a notebook made with New Notebook appears in the Notebook bar at once, as 
 }) => {
   const lib = await seedLibrary(context, "u31a-new");
   await openWorkspace(page);
-  await expect(bar(page).getByRole("button")).toHaveCount(4);
+  await expect(entries(page)).toHaveCount(4);
 
   await page
     .locator("header")
@@ -228,13 +239,87 @@ test("a notebook made with New Notebook appears in the Notebook bar at once, as 
   await dialog.getByRole("button", { name: "Create notebook" }).click();
   await expect(dialog).toBeHidden();
 
-  await expect(bar(page).getByRole("button")).toHaveCount(5);
+  await expect(entries(page)).toHaveCount(5);
   await expect(barEntry(page, "Patient Case Studies")).toHaveAttribute(
     "aria-current",
     "true",
   );
   await expect(treeRow(page, "Patient Case Studies")).toHaveCount(1);
   await expect(treeRow(page, "Gabapentin")).toHaveCount(0);
+
+  await lib.admin.auth.admin.deleteUser(lib.userId);
+});
+
+test("the + at the foot of the Notebook bar makes a notebook as New Notebook does, and the order ignores letter case", async ({
+  page,
+  context,
+}) => {
+  const lib = await seedLibrary(context, "u31b-plus");
+  await openWorkspace(page);
+
+  // Big enough to see and hit easily (U31a-D9): at least 44 by 44 pixels.
+  const plus = addButton(page);
+  await expect(plus).toBeVisible();
+  const box = (await plus.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+
+  // The Top bar's New Notebook is still there, and still the only button
+  // of that name.
+  await expect(
+    page.getByRole("button", { name: "New Notebook", exact: true }),
+  ).toHaveCount(1);
+
+  await plus.click();
+  const dialog = page.getByRole("dialog", { name: "New notebook" });
+  await expect(dialog).toBeVisible();
+  // Lower case on purpose: a case-sensitive order would put it last.
+  await dialog.getByLabel("Name:").fill("beta blockers");
+  await dialog.getByRole("button", { name: "Create notebook" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(entries(page)).toHaveCount(5);
+  expect(
+    await bar(page).locator(".notebook-bar-name").allTextContents(),
+  ).toEqual(["beta blockers", ...ALPHABETICAL]);
+  await expect(barEntry(page, "beta blockers")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(treeRow(page, "beta blockers")).toHaveCount(1);
+  await expect(treeRow(page, "Gabapentin")).toHaveCount(0);
+
+  await lib.admin.auth.admin.deleteUser(lib.userId);
+});
+
+test("with many notebooks the Notebook bar scrolls on its own, and the + stays in view", async ({
+  page,
+  context,
+}) => {
+  const lib = await seedLibrary(context, "u31b-many");
+  await lib.admin.from("notebooks").insert(
+    Array.from({ length: 16 }, (_, i) => ({
+      user_id: lib.userId,
+      name: `Zeta ${String(i + 1).padStart(2, "0")}`,
+    })),
+  );
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await openWorkspace(page);
+  await expect(entries(page)).toHaveCount(20);
+
+  const scroller = bar(page).locator(".notebook-bar-scroll");
+  const overflow = await scroller.evaluate(
+    (el) => el.scrollHeight - el.clientHeight,
+  );
+  expect(overflow).toBeGreaterThan(0);
+  await expect(addButton(page)).toBeInViewport();
+  await expect(barEntry(page, "Zeta 16")).not.toBeInViewport();
+
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(barEntry(page, "Zeta 16")).toBeInViewport();
+  await expect(addButton(page)).toBeInViewport();
+  // The page itself did not scroll: only the bar did.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await lib.admin.auth.admin.deleteUser(lib.userId);
 });

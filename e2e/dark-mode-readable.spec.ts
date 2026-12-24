@@ -65,6 +65,7 @@ for (const device of ["light", "dark"] as DeviceScheme[]) {
         "Settings",
         "Account",
         "Model",
+        "About", // task U31b, 1.2-D2
       ]);
       for (const { label, ratio } of contrasts) {
         expect(ratio, `${label} label contrast`).toBeGreaterThanOrEqual(

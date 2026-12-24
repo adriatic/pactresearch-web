@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { coverLetters } from "@/lib/notebookBar";
+import { coverLetters, sortForNotebookBar } from "@/lib/notebookBar";
 import { NotebookBookIcon } from "./NotebookBookIcon";
 
 // Task U31a (pact-web redesign, first prototype). Area 10, the Notebook
@@ -21,6 +21,11 @@ import { NotebookBookIcon } from "./NotebookBookIcon";
 // End) move between entries, as in a toolbar; the current entry is marked
 // with aria-current, so a screen reader says which notebook is open.
 //
+// Task U31b: alphabetical order (U31a-D3), and a "+" at the foot that
+// makes a new notebook exactly as New Notebook in the Top bar does
+// (U31a-D9). The entries scroll on their own when there are many; the
+// "+" stays in view below them.
+//
 // Plain <div>s rather than a <ul>: the entries are buttons in a named
 // navigation landmark already, and a list here would add its items to
 // every "list items on the page" count (the answers' Markdown lists).
@@ -34,10 +39,12 @@ export function NotebookBar({
   notebooks,
   currentNotebookId,
   onChoose,
+  onNewNotebook,
 }: {
   notebooks: NotebookBarEntry[] | null;
   currentNotebookId: string | null;
   onChoose: (notebookId: string) => void;
+  onNewNotebook: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -62,32 +69,48 @@ export function NotebookBar({
 
   return (
     <nav aria-label="Notebooks" className="notebook-bar">
-      {notebooks && notebooks.length === 0 && (
-        <p className="notebook-bar-empty">No notebooks yet</p>
-      )}
-      <div ref={listRef} className="notebook-bar-list" onKeyDown={moveFocus}>
-        {(notebooks ?? []).map((notebook) => {
-          const name = notebook.name || "Untitled notebook";
-          const selected = notebook.id === currentNotebookId;
-          return (
-            <div key={notebook.id}>
-              <button
-                type="button"
-                className="notebook-bar-entry"
-                data-notebook-id={notebook.id}
-                data-selected={selected ? "true" : undefined}
-                aria-current={selected ? "true" : undefined}
-                onClick={() => onChoose(notebook.id)}
-              >
-                <NotebookBookIcon
-                  letters={coverLetters(notebook.name)}
-                  selected={selected}
-                />
-                <span className="notebook-bar-name">{name}</span>
-              </button>
-            </div>
-          );
-        })}
+      <div className="notebook-bar-scroll">
+        {notebooks && notebooks.length === 0 && (
+          <p className="notebook-bar-empty">No notebooks yet</p>
+        )}
+        <div ref={listRef} className="notebook-bar-list" onKeyDown={moveFocus}>
+          {sortForNotebookBar(notebooks ?? []).map((notebook) => {
+            const name = notebook.name || "Untitled notebook";
+            const selected = notebook.id === currentNotebookId;
+            return (
+              <div key={notebook.id}>
+                <button
+                  type="button"
+                  className="notebook-bar-entry"
+                  data-notebook-id={notebook.id}
+                  data-selected={selected ? "true" : undefined}
+                  aria-current={selected ? "true" : undefined}
+                  onClick={() => onChoose(notebook.id)}
+                >
+                  <NotebookBookIcon
+                    letters={coverLetters(notebook.name)}
+                    selected={selected}
+                  />
+                  <span className="notebook-bar-name">{name}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="notebook-bar-foot">
+        {/* Named "Add notebook", not "New notebook": the Top bar's New
+            Notebook keeps its name to itself, so a search for that button
+            by name still finds exactly one. */}
+        <button
+          type="button"
+          className="notebook-bar-add"
+          aria-label="Add notebook"
+          title="New notebook"
+          onClick={onNewNotebook}
+        >
+          <span aria-hidden="true">+</span>
+        </button>
       </div>
     </nav>
   );

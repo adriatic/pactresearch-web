@@ -136,9 +136,13 @@ test("exporting a notebook and importing it back creates a second, content-ident
 
   // Task 70. The file names the build that wrote it, in the very words
   // of the build badge on the page at the same moment.
+  // Task U31b, 1.2-D1: on the main screen the version is in About.
+  await page.getByRole("button", { name: "About", exact: true }).click();
+  const about = page.getByRole("dialog", { name: "About pact-web" });
   const badgeText = (
-    await page.locator("[data-build-label]").textContent()
+    await about.locator("[data-build-label]").textContent()
   )?.trim();
+  await about.getByRole("button", { name: "Close" }).click();
   const exported = JSON.parse(readFileSync(downloadedPath!, "utf-8"));
   expect(exported.exportedFrom.build).toBe(badgeText);
   expect(exported.exportedFrom.app).toBe("pact-web");
