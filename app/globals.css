@@ -379,3 +379,100 @@ select.toolbar-select:disabled {
 .diff-count-amber {
   color: var(--count-amber);
 }
+
+/* Task U31a (pact-web redesign, first prototype). Area 10, the Notebook
+   bar, and area 10.1, each notebook's book (NotebookBar.tsx,
+   NotebookBookIcon.tsx). The selected notebook: a blue book, a bold name
+   and the --selected background the Explorer already uses for its
+   selected row. The others: grey books. The cover letters are white,
+   and reach at least 4.5:1 on both cover colors in both schemes
+   (white on #2563eb 5.17:1, on #6b7280 4.83:1, on
+   #64748b 4.76:1; behind the letters the cover's shading only
+   darkens, so these are the lowest values). */
+:root {
+  --notebook-bar-bg: #f2f5fa;
+  --book-cover-selected: #2563eb;
+  --book-spine-selected: #1d4ed8;
+  --book-cover: #6b7280;
+  --book-spine: #4b5563;
+  --book-pages: #f4ead3;
+  --book-page-lines: #cdbb94;
+  --book-ribbon: #374151;
+  --book-letters: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --notebook-bar-bg: #101827;
+    --book-cover-selected: #2563eb;
+    --book-spine-selected: #1e40af;
+    --book-cover: #64748b;
+    --book-spine: #475569;
+    --book-pages: #d8cbab;
+    --book-page-lines: #a89870;
+    --book-ribbon: #0b1220;
+    --book-letters: #fff;
+  }
+}
+
+.notebook-bar {
+  width: 112px;
+  flex-shrink: 0;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--notebook-bar-bg);
+  border-right: 1px solid var(--divider);
+  padding: 8px 6px;
+  box-sizing: border-box;
+}
+
+.notebook-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notebook-bar-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.notebook-bar-entry:hover {
+  background: var(--button-hover);
+}
+
+.notebook-bar-entry[data-selected="true"] {
+  background: var(--selected);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.notebook-bar-entry:focus-visible {
+  outline: 2px solid var(--book-cover-selected);
+  outline-offset: 1px;
+}
+
+.notebook-bar-name {
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.notebook-bar-empty {
+  margin: 8px 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+  text-align: center;
+}

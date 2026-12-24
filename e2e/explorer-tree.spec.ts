@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Verifies Explorer's real notebook tree (Phase D): every notebook gets
 // its own group regardless of whether it has discussions (the earlier
@@ -109,8 +110,9 @@ test("the tree view groups notebooks correctly, selecting a discussion loads it,
 
   await page.goto("/");
 
-  // Both notebook groups appear, correctly labeled — the empty notebook
-  // is not invisible, matching the earlier fix.
+  // Task U31a: the Explorer shows only the current notebook. At the
+  // start that is the notebook of the open discussion; the empty notebook
+  // is in the Notebook bar, not in the Explorer.
   const notebookWithDiscussionHeading = page.getByRole("heading", {
     name: notebookWithDiscussionName,
   });
@@ -118,7 +120,7 @@ test("the tree view groups notebooks correctly, selecting a discussion loads it,
     name: emptyNotebookName,
   });
   await expect(notebookWithDiscussionHeading).toBeVisible();
-  await expect(emptyNotebookHeading).toBeVisible();
+  await expect(emptyNotebookHeading).toHaveCount(0);
 
   // The seeded discussion is the only one that exists, so
   // findLatestDiscussion picks it on initial load, auto-expanding its
@@ -134,20 +136,15 @@ test("the tree view groups notebooks correctly, selecting a discussion loads it,
   await discussionLink.click();
   await expect(discussionLink).toHaveCSS("font-weight", "700");
 
-  // Now expand the empty notebook — a valid, real state (an empty
+  // Now choose the empty notebook — a valid, real state (an empty
   // notebook a user can add a first discussion to, or delete), not an
-  // error condition.
-  const emptyNotebookToggle = page.getByRole("treeitem", {
-    name: emptyNotebookName,
-  });
-  await emptyNotebookToggle.click();
+  // error condition. It shows its own empty row, and only that.
+  await chooseNotebookInBar(page, emptyNotebookName);
+  await expect(emptyNotebookHeading).toBeVisible();
   await expect(page.getByText("No discussions yet.")).toBeVisible();
+  await expect(notebookWithDiscussionHeading).toHaveCount(0);
 
-  // Expanding an empty notebook doesn't disturb the already-active
-  // discussion — no discussion inside the empty notebook to select, and
-  // the one genuinely selected discussion is still shown as such.
-  await expect(discussionLink).toHaveCSS("font-weight", "700");
-  await expect(
-    page.getByRole("group", { name: "Active discussion" }),
-  ).toContainText(discussionName);
+  // Choosing the first notebook again shows its discussion row again.
+  await chooseNotebookInBar(page, notebookWithDiscussionName);
+  await expect(discussionLink).toBeVisible();
 });

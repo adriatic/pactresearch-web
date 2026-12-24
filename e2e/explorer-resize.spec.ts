@@ -119,7 +119,10 @@ test("dragging the sidebar's resize handle changes its width within the configur
   // some resize happened.
   await page.mouse.move(startX, startY);
   await page.mouse.down();
-  await page.mouse.move(400, startY);
+  // Task U31a: the sidebar no longer starts at x = 0 -- the Notebook bar
+  // is to its left -- so the target is measured from the sidebar's edge.
+  const sidebarLeft = (await sidebarPanel.boundingBox())!.x;
+  await page.mouse.move(sidebarLeft + 400, startY);
   await page.mouse.up();
 
   const resizedWidth = (await sidebarPanel.boundingBox())!.width;

@@ -10,6 +10,7 @@ import {
   seedSignedIn,
   type ContrastItem,
 } from "./themeHelpers";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task D11. A contrast sweep on a light and a dark device (Task D11g:
 // the page follows the device, emulated here): every piece of text the
@@ -176,6 +177,15 @@ async function sweepApp(page: Page) {
     () => report.getByRole("button", { name: "Close" }).click(),
   );
 
+  // Task U31a: an empty notebook, chosen in the Notebook bar.
+  await chooseNotebookInBar(page, "E2E theme-sweep empty");
+  await expect(page.getByText("No discussions yet.")).toBeVisible();
+  await sweepInto(
+    areas,
+    "Empty notebook",
+    page.locator("section", { has: page.getByText("Explorer") }).first(),
+  );
+
   return areas;
 }
 
@@ -232,11 +242,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await openSeededDiscussion(page, seeded);
     await expectPageTheme(page, theme);
-    await page
-      .getByRole("treeitem", { name: "E2E theme-sweep empty", exact: true })
-      .locator("h3")
-      .click();
-    await expect(page.getByText("No discussions yet.")).toBeVisible();
+    // Task U31a: the empty notebook is in the Notebook bar, not in the
+    // Explorer, until it is chosen; its "No discussions yet." is swept
+    // last, on its own (sweepApp), since choosing it closes the open
+    // discussion.
     await expect(page.getByLabel("Currently running")).toBeVisible();
     // An import summary: a file that is not a .pact export, so the
     // headline is the red one.
@@ -283,7 +292,7 @@ for (const theme of ["light", "dark"] as const) {
       seeded.discussionName, // selected row
       "2m 14s", // run-time line
       "● Running", // running badge
-      "No discussions yet.",
+      "E2E theme-sweep empty", // Notebook bar (task U31a)
       "Claude · claude-sonnet-5", // response cell label
       "Answer 10, with", // response text
       "status dot",
@@ -295,6 +304,12 @@ for (const theme of ["light", "dark"] as const) {
         `main screen sweep includes "${expected}"`,
       ).toBe(true);
     }
+    expect(
+      areas["Empty notebook"].some((i) =>
+        i.text.includes("No discussions yet."),
+      ),
+      'the empty notebook sweep includes "No discussions yet."',
+    ).toBe(true);
     expect(
       areas["Main screen"].some((i) => i.kind === "placeholder"),
       "the composer placeholder was measured",

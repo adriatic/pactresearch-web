@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Persistence audit finding D: Explorer.tsx used to fall back to a
 // notebook's or discussion's own raw uuid as the tree row's display name
@@ -113,6 +114,9 @@ test("a notebook or discussion with an empty name shows a placeholder in the Exp
   await page.goto("/");
 
   // The empty-name notebook shows a placeholder, not its raw uuid.
+  // Task U31a: the Explorer shows one notebook at a time, chosen in the
+  // Notebook bar, where the empty name shows the same placeholder.
+  await chooseNotebookInBar(page, "Untitled notebook");
   await expect(
     page.getByRole("treeitem", { name: "Untitled notebook" }),
   ).toBeVisible();
@@ -125,6 +129,7 @@ test("a notebook or discussion with an empty name shows a placeholder in the Exp
   const untitledDiscussionRow = page.getByRole("treeitem", {
     name: "Untitled discussion",
   });
+  await chooseNotebookInBar(page, namedNotebookName);
   await expect(namedNotebookRow).toBeVisible();
   await expect(async () => {
     if ((await untitledDiscussionRow.count()) === 0) {
@@ -137,4 +142,7 @@ test("a notebook or discussion with an empty name shows a placeholder in the Exp
   // visible text.
   const sidebar = page.locator("section", { has: page.getByText("Explorer") });
   await expect(sidebar.getByText(UUID_PATTERN)).toHaveCount(0);
+  await expect(
+    page.getByRole("navigation", { name: "Notebooks" }).getByText(UUID_PATTERN),
+  ).toHaveCount(0);
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { resolveCurrentNotebookId } from "@/lib/notebookBar";
 import {
   syncDataLoaderFeature,
   hotkeysCoreFeature,
@@ -126,6 +127,8 @@ export function Explorer({
   refetchToken,
   onOpenItemGone,
   onNotebookCountChange,
+  chosenNotebookId,
+  onNotebooksChange,
 }: {
   activeDiscussionId: string | null;
   // The notebook NotebookCreator's "Add a discussion to this notebook"
@@ -170,6 +173,19 @@ export function Explorer({
   // Task 91. How many notebooks the tree holds, after each load; the
   // work area's hint for no discussion open depends on it.
   onNotebookCountChange: (count: number) => void;
+  // Task U31a (redesign prototype). The notebook last chosen in the
+  // Notebook bar (area 10), or by opening one of its discussions, or by
+  // making it. The Explorer (area 1) shows only the current notebook's
+  // row (2) and its discussion rows (3); which one is current is decided
+  // here, from this tree's own data (resolveCurrentNotebookId), so the
+  // tree never shows a frame of all notebooks first.
+  chosenNotebookId: string | null;
+  // Task U31a. After each load or local change: every notebook, for the
+  // Notebook bar, and which one is current.
+  onNotebooksChange: (
+    notebooks: { id: string; name: string | null }[],
+    currentNotebookId: string | null,
+  ) => void;
 }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
@@ -288,6 +304,20 @@ export function Explorer({
     // returnToken (task 74): the same refetch when the user comes back
     // from another tab or window, where a run may have finished.
   }, [refetchToken, isRunning, returnToken]);
+
+  // Task U31a. The current notebook (see chosenNotebookId above). Before
+  // the first load there are no notebooks, so it is null and the tree is
+  // empty anyway.
+  const currentNotebookId = resolveCurrentNotebookId(
+    notebooks.map((n) => n.id),
+    chosenNotebookId,
+    discussions.find((d) => d.id === activeDiscussionId)?.notebook_id ?? null,
+  );
+  useEffect(() => {
+    if (treeLoadVersion === 0 || !Array.isArray(notebooks)) return;
+    onNotebooksChange(notebooks, currentNotebookId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notebooks, treeLoadVersion, currentNotebookId]);
 
   // Task 91. After each load (and a local change), tell the work area how
   // many notebooks there are. Not before the first load: until then the
@@ -571,7 +601,11 @@ export function Explorer({
         return { kind: "root" };
       },
       getChildren: (itemId) => {
-        if (itemId === ROOT_ID) return notebooks.map((n) => n.id);
+        // Task U31a: only the current notebook (area 2), not every one.
+        if (itemId === ROOT_ID)
+          return currentNotebookId
+            ? [currentNotebookId]
+            : notebooks.map((n) => n.id);
         const isNotebook = notebooks.some((n) => n.id === itemId);
         if (!isNotebook) return [];
         const childDiscussionIds = discussions
@@ -663,7 +697,7 @@ export function Explorer({
   useEffect(() => {
     tree.rebuildTree();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notebooks, discussions]);
+  }, [notebooks, discussions, currentNotebookId]);
 
   // A restored/selected discussion must never be invisible behind a
   // collapsed row — ports pact-react-v3's fix for the same gap (first
@@ -695,6 +729,17 @@ export function Explorer({
       setAutoExpandedForDiscussionId(activeDiscussionId);
       setPendingAutoExpandNotebookId(discussion.notebook_id);
     }
+  }
+
+  // Task U31a. A notebook just made current shows its discussion rows
+  // (3) at once: expanded once each time the current notebook changes,
+  // and left alone after that, so the user can still collapse it.
+  const [autoExpandedCurrentId, setAutoExpandedCurrentId] = useState<
+    string | null
+  >(null);
+  if (currentNotebookId && currentNotebookId !== autoExpandedCurrentId) {
+    setAutoExpandedCurrentId(currentNotebookId);
+    setPendingAutoExpandNotebookId(currentNotebookId);
   }
 
   useEffect(() => {

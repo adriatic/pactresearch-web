@@ -7,6 +7,7 @@ import {
   notebookCount,
   signIn,
 } from "./importHelpers";
+import { barEntries } from "./notebookBarHelpers";
 
 // Task 79 (desktop, Chromium): several files at once through the Import
 // input, drag and drop onto the window, and the newer file chooser
@@ -44,9 +45,9 @@ test("the Import input takes several files; one bad file does not stop the rest"
   await expectSummary(page, "Imported 2 of 3 files.");
   await expectSummary(page, "damaged.pact: The file is damaged or incomplete.");
   expect(await notebookCount(admin, userId)).toBe(2);
-  await expect(
-    page.getByRole("treeitem", { name: "Fixture old minimal notebook" }),
-  ).toBeVisible();
+  // Task U31a: every notebook is listed in the Notebook bar (the Explorer
+  // shows only the current one).
+  await expect(barEntries(page, "Fixture old minimal notebook")).toBeVisible();
 });
 
 test("an older-format file among good ones says what to do", async ({
