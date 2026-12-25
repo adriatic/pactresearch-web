@@ -756,9 +756,13 @@ test("an import that fails partway leaves no notebook behind", async ({
   });
 
   // The failure is reported...
-  await expect(page.locator("header")).toContainText(/error|wrong|failed/i, {
-    timeout: 15_000,
-  });
+  // Task U31c: import messages sit in a strip under the Top bar.
+  await expect(page.locator("[data-top-bar-notices]")).toContainText(
+    /error|wrong|failed/i,
+    {
+      timeout: 15_000,
+    },
+  );
   // ...and nothing it wrote along the way survives.
   const { count: notebooks } = await admin
     .from("notebooks")

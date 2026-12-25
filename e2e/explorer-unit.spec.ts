@@ -187,7 +187,8 @@ test("the Explorer hint panel is gone, and the Explorer fills the unit's height"
     page.locator("[data-explorer-column] [data-separator]"),
   ).toHaveCount(0);
   const column = (await page.locator("[data-explorer-column]").boundingBox())!;
-  expect(column.height).toBe(800);
+  // Task U31c: under the one Explorer heading (42px, 1-D3).
+  expect(column.height).toBe(800 - 42);
   expect(column.width).toBe(280);
 
   await seeded.admin.auth.admin.deleteUser(seeded.userId);

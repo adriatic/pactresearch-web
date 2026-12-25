@@ -90,7 +90,7 @@ export async function notebookCount(admin: SupabaseClient, userId: string) {
 }
 
 export const importStatus = (page: Page) =>
-  page.locator("header [data-import-status]");
+  page.locator("[data-import-status]");
 
 /**
  * Dispatches a real drag event carrying real Files, the way a drop from

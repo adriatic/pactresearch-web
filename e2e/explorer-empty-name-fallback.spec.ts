@@ -140,7 +140,7 @@ test("a notebook or discussion with an empty name shows a placeholder in the Exp
 
   // Nowhere in the Explorer sidebar does a raw uuid ever appear as
   // visible text.
-  const sidebar = page.locator("section", { has: page.getByText("Explorer") });
+  const sidebar = page.locator("[data-explorer-column] section");
   await expect(sidebar.getByText(UUID_PATTERN)).toHaveCount(0);
   await expect(
     page.getByRole("navigation", { name: "Notebooks" }).getByText(UUID_PATTERN),

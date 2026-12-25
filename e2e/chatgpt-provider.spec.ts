@@ -224,8 +224,12 @@ test("a user who never adds an OpenAI key sees Claude, and a closed ChatGPT sect
 }) => {
   await seed(page, context);
   await expect(provider(page)).toHaveValue("anthropic");
-  await expect(provider(page).locator("option:checked")).toHaveText(
-    "Claude · claude-sonnet-5",
+  // Task U31c (4-D2): the choice shows only the provider; the model is
+  // in its tooltip and behind Model.
+  await expect(provider(page).locator("option:checked")).toHaveText("Claude");
+  await expect(provider(page)).toHaveAttribute(
+    "title",
+    "Provider: Claude (claude-sonnet-5)",
   );
 
   await page.locator("header").getByRole("button", { name: "Account" }).click();
@@ -242,8 +246,10 @@ test("ChatGPT end to end: key saved, choice remembered, answer streamed and stor
   const { userId, discussionName, admin } = await seed(page, context);
   await saveOpenAiKey(page, MOCK_KEY);
   await chooseChatGpt(page);
-  await expect(provider(page).locator("option:checked")).toHaveText(
-    "ChatGPT · gpt-6.1-sol",
+  await expect(provider(page).locator("option:checked")).toHaveText("ChatGPT");
+  await expect(provider(page)).toHaveAttribute(
+    "title",
+    "Provider: ChatGPT (gpt-6.1-sol)",
   );
 
   // Remembered per user: still ChatGPT after a reload.
@@ -298,8 +304,9 @@ test("the Model tiers apply to ChatGPT: Economy runs on gpt-6-luna", async ({
   await expect(tiers).toContainText("gpt-6.1-sol");
   await tiers.getByRole("button", { name: /Economy/ }).click();
   await expect(tiers).toBeHidden();
-  await expect(provider(page).locator("option:checked")).toHaveText(
-    "ChatGPT · gpt-6-luna",
+  await expect(provider(page)).toHaveAttribute(
+    "title",
+    "Provider: ChatGPT (gpt-6-luna)",
   );
 
   received.length = 0;

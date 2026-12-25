@@ -215,5 +215,8 @@ test("buttons render with real visual treatment, distinct from static text and f
   // "Notebook creator" was that heading; it is hidden with the legacy
   // form as of task 52, so this uses the Explorer's own heading.
   const heading = page.getByRole("heading", { name: "Explorer" });
-  await expect(heading).toHaveCSS("border-width", "0px");
+  // Task U31c: the heading now has a thin line under it (1-D3); still
+  // no button frame on its other sides.
+  await expect(heading).toHaveCSS("border-top-width", "0px");
+  await expect(heading).toHaveCSS("border-left-width", "0px");
 });

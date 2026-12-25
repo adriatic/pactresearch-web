@@ -4,7 +4,9 @@ import { ContextDialog } from "./ContextDialog";
 import { contextSummary } from "./contextSummary";
 import { useHistoryPlan } from "./useHistoryPlan";
 import type { ContextChoice } from "@/lib/historyPlan";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { RowMenu } from "./RowMenu";
+import { controlWidth, movedIntoMore, type TopBarMovable } from "@/lib/topBar";
 import { ExplorerUnit } from "./ExplorerUnit";
 import { AboutDialog, type AboutBuild } from "./AboutDialog";
 import { EXPLORER_WIDTH } from "@/lib/explorerUnit";
@@ -93,6 +95,12 @@ function TouchScroll({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+const MOVED_LABEL: Record<TopBarMovable, string> = {
+  import: "Import",
+  settings: "Settings",
+  about: "About",
+};
 
 export function Workspace({
   initialDiscussionId,
@@ -524,6 +532,30 @@ export function Workspace({
     `${llm.provider}:${llm.tier}`,
   );
 
+  // Task U31c, 4-D4: which of Import, Settings and About are in the More
+  // menu, from the Top bar's own width. Everything is shown until the
+  // first measurement (and on the server, which has no width).
+  const topBarRef = useRef<HTMLElement>(null);
+  const [topBarWidth, setTopBarWidth] = useState(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    const bar = topBarRef.current;
+    if (!bar) return;
+    const measure = () => {
+      const style = getComputedStyle(bar);
+      setTopBarWidth(
+        bar.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight),
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+  const moved = movedIntoMore(topBarWidth);
+  const settingsDisabled = !activeDiscussionId || !execution.notebookId;
+
   const canRun =
     !execution.loading &&
     // A provider switch is saved before the next run, so the run goes
@@ -609,38 +641,52 @@ export function Workspace({
         }}
       >
         <ExplorerUnit>
-          <NotebookBar
-            notebooks={barNotebooks}
-            currentNotebookId={currentNotebookId}
-            onChoose={handleNotebookChosenInBar}
-            onNewNotebook={openNewNotebook}
-          />
+          {/* Task U31c, 1-D3: one "Explorer" heading over both left
+              panels, the Notebook bar (10) and the Explorer (1). */}
           <div
-            data-explorer-column
-            style={{ width: EXPLORER_WIDTH, flexShrink: 0, height: "100%" }}
+            style={{
+              width: "100%",
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+            }}
           >
-            <TouchScroll>
-              <Explorer
-                activeDiscussionId={activeDiscussionId}
-                selectedNotebookId={selectedNotebookId}
-                onSelect={handleDiscussionSelected}
-                onNotebookSelected={handleNotebookSelected}
-                onNotebookDeleted={handleNotebookDeleted}
-                onDiscussionDeleted={handleDiscussionDeleted}
-                onDiscussionRenamed={handleDiscussionRenamed}
-                onNotebookRenamed={handleNotebookRenamed}
-                onDiscussionCreated={handleDiscussionCreated}
-                isRunning={execution.loading}
-                refetchToken={discussionListRefetchToken}
-                onOpenItemGone={handleOpenItemGone}
-                onNotebookCountChange={setNotebookCount}
-                chosenNotebookId={chosenNotebookId}
-                onNotebooksChange={(notebooks, current) => {
-                  setBarNotebooks(notebooks);
-                  setCurrentNotebookId(current);
-                }}
+            <h2 className="explorer-heading">Explorer</h2>
+            <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+              <NotebookBar
+                notebooks={barNotebooks}
+                currentNotebookId={currentNotebookId}
+                onChoose={handleNotebookChosenInBar}
+                onNewNotebook={openNewNotebook}
               />
-            </TouchScroll>
+              <div
+                data-explorer-column
+                style={{ width: EXPLORER_WIDTH, flexShrink: 0, height: "100%" }}
+              >
+                <TouchScroll>
+                  <Explorer
+                    activeDiscussionId={activeDiscussionId}
+                    selectedNotebookId={selectedNotebookId}
+                    onSelect={handleDiscussionSelected}
+                    onNotebookSelected={handleNotebookSelected}
+                    onNotebookDeleted={handleNotebookDeleted}
+                    onDiscussionDeleted={handleDiscussionDeleted}
+                    onDiscussionRenamed={handleDiscussionRenamed}
+                    onNotebookRenamed={handleNotebookRenamed}
+                    onDiscussionCreated={handleDiscussionCreated}
+                    isRunning={execution.loading}
+                    refetchToken={discussionListRefetchToken}
+                    onOpenItemGone={handleOpenItemGone}
+                    onNotebookCountChange={setNotebookCount}
+                    chosenNotebookId={chosenNotebookId}
+                    onNotebooksChange={(notebooks, current) => {
+                      setBarNotebooks(notebooks);
+                      setCurrentNotebookId(current);
+                    }}
+                  />
+                </TouchScroll>
+              </div>
+            </div>
           </div>
         </ExplorerUnit>
         <div
@@ -670,47 +716,62 @@ export function Workspace({
               switch-timing-indicator.spec.ts can still assert its actual
               invariant -- that the value updates on each subsequent
               switch -- instead of having that coverage deleted. */}
-          {/* Task 85: a flex row with a real gap and a 12px inset, so the
-              buttons stand apart (the old {" "} text spaces gave about 4px)
-              and PACT lines up with the discussion name below it. It
-              still wraps when the window is too narrow for one line. */}
+          {/* Task U31c (design article "pact-web redesign", part 4): the
+              Top bar. One row of controls of the same width (4-D1), without
+              the word PACT (4-D3), the Provider choice showing only Claude
+              or ChatGPT (4-D2), and never a second row (4-D4): when the
+              window is too narrow for all of them, Import, Settings and
+              About, in that order, move into the More menu at the right
+              end (lib/topBar.ts). Messages that used to sit in the bar (an
+              import's progress, a failed Provider change) are in a strip
+              under it. */}
           <header
-            style={{
-              flexShrink: 0,
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "6px 10px",
-              padding: "6px 12px",
-            }}
+            ref={topBarRef}
+            className="top-bar"
+            data-top-bar
+            style={
+              {
+                "--top-bar-control-width": `${Number.isFinite(topBarWidth) ? controlWidth(topBarWidth) : 100}px`,
+              } as React.CSSProperties
+            }
             data-switch-ms={
               execution.lastSwitchDurationMs === null
                 ? undefined
                 : Math.round(execution.lastSwitchDurationMs)
             }
           >
-            <strong>PACT</strong>{" "}
             {/* Task 95: pressing New Notebook clears the notice too,
                 even if the dialog is then cancelled. */}
-            <button type="button" onClick={openNewNotebook}>
+            <button
+              type="button"
+              className="top-bar-control"
+              onClick={openNewNotebook}
+            >
               New Notebook
-            </button>{" "}
+            </button>
             {/* Acts on whatever discussion is currently selected, using
                 whatever content is in that discussion's composer. Disabled
-                with no discussion selected (matching how the other header
-                buttons gate on their own applicability) or with nothing
-                worth running — execution.content is the same live state
-                the composer's editor is bound to, so this reacts to every
-                keystroke/image-insert and to a discussion switch's
-                restored draft with no separate wiring. This is the sole
-                run trigger — see Composer.tsx for why the composer no
-                longer has one of its own. */}
-            <button type="button" onClick={runWithChoice} disabled={!canRun}>
+                with no discussion selected or with nothing worth running —
+                execution.content is the same live state the composer's
+                editor is bound to. This is the sole run trigger — see
+                Composer.tsx for why the composer has none of its own. */}
+            <button
+              type="button"
+              className="top-bar-control"
+              onClick={runWithChoice}
+              disabled={!canRun}
+            >
               {execution.loading ? "Running..." : "Run"}
-            </button>{" "}
-            <button type="button" onClick={() => void handleImportClick()}>
-              Import
-            </button>{" "}
+            </button>
+            {!moved.includes("import") && (
+              <button
+                type="button"
+                className="top-bar-control"
+                onClick={() => void handleImportClick()}
+              >
+                Import
+              </button>
+            )}
             <input
               ref={importFileInputRef}
               type="file"
@@ -718,100 +779,125 @@ export function Workspace({
               multiple
               style={{ display: "none" }}
               onChange={handleImportFileSelected}
-            />{" "}
-            {/* Disabled with no active discussion, matching the other
-                header buttons' own gating -- execution.notebookId is only
-                ever set once a discussion's own load resolves (see
-                useDiscussionExecution.ts), so this can't be enabled ahead
-                of there being a real notebook to edit.
-
-                Task 88: activeDiscussionId too, as Run does. notebookId
-                is emptied only after the outgoing draft save returns
-                (one round trip), so on its own it left Settings clickable
-                for about a second after Task 84's "deleted in another
-                tab" message. activeDiscussionId is cleared in the same
-                render as the message. */}
+            />
+            {/* Disabled with no active discussion: execution.notebookId is
+                only set once a discussion's own load resolves (see
+                useDiscussionExecution.ts). Task 88: activeDiscussionId too,
+                as Run does, since it is cleared in the same render as Task
+                84's "deleted in another tab" message. */}
+            {!moved.includes("settings") && (
+              <button
+                type="button"
+                className="top-bar-control"
+                onClick={() => setShowSettings(true)}
+                disabled={settingsDisabled}
+              >
+                Settings
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
-              disabled={!activeDiscussionId || !execution.notebookId}
+              className="top-bar-control"
+              onClick={() => setShowAccount(true)}
             >
-              Settings
-            </button>{" "}
-            <button type="button" onClick={() => setShowAccount(true)}>
               Account
-            </button>{" "}
-            {/* Task 81 Stage 2. Which service answers the next run, with
-                the model the tier means there, as in pact-mac's composer
-                toolbar. Claude is the default; the choice is saved on the
-                user, like the tier.
-
-                Model and the dropdown are one unit that wraps as a whole
-                (Nik's Preview test, 0675cf1): as plain inline siblings, a
-                window under about 1,075px wide left Model at the end of the
-                first line and moved the dropdown alone to the start of a
-                second one, under PACT, where it was not found. The visible
-                "Provider:" says what the box is. */}
-            <span
-              data-model-controls
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 10,
-                whiteSpace: "nowrap",
-                verticalAlign: "middle",
-              }}
+            </button>
+            {/* Task 81 Stage 2: which service answers the next run. Claude
+                is the default; the choice is saved on the user, like the
+                tier. Task U31c (4-D2): the choice shows only the provider;
+                the model the tier means there is shown by Model (its
+                dialog, and both controls' tooltips). */}
+            <button
+              type="button"
+              className="top-bar-control"
+              title={`Model: ${tierModel(llm.tier, llm.provider)}`}
+              onClick={() => setShowModelTier(true)}
             >
-              <button type="button" onClick={() => setShowModelTier(true)}>
-                Model
-              </button>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
+              Model
+            </button>
+            {/* Task 85: grey like the buttons beside it (globals.css). */}
+            <span className="top-bar-control top-bar-select">
+              <select
+                className="toolbar-select"
+                aria-label="Provider"
+                title={`Provider: ${LLM_PROVIDERS[llm.provider].label} (${tierModel(llm.tier, llm.provider)})`}
+                value={llm.provider}
+                disabled={llm.saving}
+                onChange={(e) => {
+                  if (isLlmProviderId(e.target.value)) {
+                    void llm.choose(e.target.value);
+                  }
                 }}
               >
-                Provider:
-                {/* Task 85: grey like the buttons beside it (globals.css). */}
-                <select
-                  className="toolbar-select"
-                  aria-label="Provider"
-                  value={llm.provider}
-                  disabled={llm.saving}
-                  onChange={(e) => {
-                    if (isLlmProviderId(e.target.value)) {
-                      void llm.choose(e.target.value);
-                    }
-                  }}
-                >
-                  {(["anthropic", "openai"] as const).map((id) => (
-                    <option key={id} value={id}>
-                      {LLM_PROVIDERS[id].label} · {tierModel(llm.tier, id)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </span>{" "}
-            {llm.error && (
-              <span role="alert" style={{ color: "var(--danger)" }}>
-                {llm.error}
-              </span>
-            )}{" "}
-            <ImportStatus
-              progress={importProgress}
-              summary={importSummary}
-              onDismiss={() => setImportSummary(null)}
-            />
-            {/* Task U31b, 1.2-D2: About, at the Top bar's right end. */}
-            <button
-              type="button"
-              style={{ marginLeft: "auto" }}
-              onClick={() => setShowAbout(true)}
-            >
-              About
-            </button>
+                {(["anthropic", "openai"] as const).map((id) => (
+                  <option key={id} value={id}>
+                    {LLM_PROVIDERS[id].label}
+                  </option>
+                ))}
+              </select>
+            </span>
+            {/* Task U31b, 1.2-D2: About, at the right end. */}
+            {!moved.includes("about") && (
+              <button
+                type="button"
+                className="top-bar-control top-bar-end"
+                onClick={() => setShowAbout(true)}
+              >
+                About
+              </button>
+            )}
+            {moved.length > 0 && (
+              <RowMenu
+                label="More"
+                trigger={{
+                  // At the right end; after About while About is shown.
+                  className: moved.includes("about")
+                    ? "top-bar-control top-bar-end"
+                    : "top-bar-control",
+                  title: "More: " + moved.map((m) => MOVED_LABEL[m]).join(", "),
+                  content: (
+                    <>
+                      More <span aria-hidden="true">▾</span>
+                    </>
+                  ),
+                }}
+                items={moved.map((m) =>
+                  m === "import"
+                    ? {
+                        label: "Import",
+                        icon: "import" as const,
+                        onSelect: () => void handleImportClick(),
+                      }
+                    : m === "settings"
+                      ? {
+                          label: "Settings",
+                          icon: "settings" as const,
+                          disabled: settingsDisabled,
+                          onSelect: () => setShowSettings(true),
+                        }
+                      : {
+                          label: "About",
+                          icon: "about" as const,
+                          onSelect: () => setShowAbout(true),
+                        },
+                )}
+              />
+            )}
           </header>
+          {(llm.error || importProgress || importSummary) && (
+            <div className="top-bar-notices" data-top-bar-notices>
+              {llm.error && (
+                <span role="alert" style={{ color: "var(--danger)" }}>
+                  {llm.error}
+                </span>
+              )}
+              <ImportStatus
+                progress={importProgress}
+                summary={importSummary}
+                onDismiss={() => setImportSummary(null)}
+              />
+            </div>
+          )}
           {/* Task 37: pact-mac's discussion-name/run-status row, which sits
               directly above the composer. Deliberately a sibling ABOVE the
               vertical Group rather than a child of the composer's own

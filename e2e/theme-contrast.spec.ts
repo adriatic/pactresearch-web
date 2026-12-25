@@ -49,6 +49,11 @@ const LIGHT_KNOWN_BELOW: { fg: string; bg?: string; why: string }[] = [
     fg: "#4ec94e",
     why: "--status-idle #4ec94e: the idle dot and the last run time beside it (2.2:1)",
   },
+  {
+    fg: "#e05252",
+    bg: "#dbe9ff",
+    why: "Task U31c: --status-running, the running dot on the selected Notebook row (3.1:1; a shape, so above WCAG's 3:1 for non-text; question U31c-D4)",
+  },
 ];
 
 test.setTimeout(180_000);
@@ -77,7 +82,7 @@ async function sweepApp(page: Page) {
   // Main screen. The status dot is a shape, not text: mark it so the
   // sweep measures it against what is behind it.
   await page
-    .locator('[role="status"] span[title]')
+    .locator("[data-status-dot]")
     .first()
     .evaluate((el) => el.setAttribute("data-contrast-mark", "status dot"));
   await sweepInto(areas, "Main screen", page.locator("body"));
@@ -183,7 +188,7 @@ async function sweepApp(page: Page) {
   await sweepInto(
     areas,
     "Empty notebook",
-    page.locator("section", { has: page.getByText("Explorer") }).first(),
+    page.locator("[data-explorer-column] section").first(),
   );
 
   return areas;

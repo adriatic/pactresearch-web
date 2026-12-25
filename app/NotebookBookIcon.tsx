@@ -97,20 +97,23 @@ export function NotebookBookIcon({
         fill="var(--book-ribbon)"
       />
 
-      {/* Letters on the cover. */}
-      <text
-        x="32"
-        y="27"
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={letters.length > 1 ? 16 : 19}
-        fontWeight="700"
-        fontFamily="var(--font-sans), system-ui, sans-serif"
-        fill="var(--book-letters)"
-        letterSpacing="0.5"
-      >
-        {letters}
-      </text>
+      {/* Letters on the cover. None on the Notebook row's smaller book
+          (task U31c, 2-D1). */}
+      {letters && (
+        <text
+          x="32"
+          y="27"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={letters.length > 1 ? 16 : 19}
+          fontWeight="700"
+          fontFamily="var(--font-sans), system-ui, sans-serif"
+          fill="var(--book-letters)"
+          letterSpacing="0.5"
+        >
+          {letters}
+        </text>
+      )}
     </svg>
   );
 }

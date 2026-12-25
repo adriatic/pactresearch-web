@@ -9,6 +9,8 @@ import {
 } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
 import { RowMenu } from "./RowMenu";
+import { NotebookBookIcon } from "./NotebookBookIcon";
+import { DiscussionIcon } from "./DiscussionIcon";
 import { RenameDialog, type RenameTarget } from "./RenameDialog";
 import { DeleteDialog, type DeleteTarget } from "./DeleteDialog";
 import {
@@ -111,6 +113,11 @@ function persistExpandedItems(expandedItems: string[]) {
     // Best-effort — a full session store or disabled storage shouldn't
     // break the tree itself, just the persistence of its state.
   }
+}
+
+// Task U31c: see the tree's hotkeys below.
+function focusIsOnRow(): boolean {
+  return document.activeElement?.getAttribute("role") === "treeitem";
 }
 
 export function Explorer({
@@ -660,9 +667,15 @@ export function Explorer({
     // doesn't touch it either, so doubling it up here isn't needed.
     // Two separate entries, not one: HotkeyConfig only matches a single
     // key (or Shift/Ctrl+key combo) per entry, not a list of alternatives.
+    //
+    // Task U31c: only while the focus is on a row itself. A row's "⋮"
+    // button and its menu's items sit inside the row, and with these
+    // keys taken (and their default prevented) by the tree, Enter and
+    // Space never pressed them: the row menus worked only with a mouse.
     hotkeys: {
       customPrimaryActionEnter: {
         hotkey: "enter",
+        isEnabled: focusIsOnRow,
         preventDefault: true,
         handler: (_e, tree) => {
           tree.getFocusedItem()?.primaryAction();
@@ -670,6 +683,7 @@ export function Explorer({
       },
       customPrimaryActionSpace: {
         hotkey: "space",
+        isEnabled: focusIsOnRow,
         preventDefault: true,
         handler: (_e, tree) => {
           tree.getFocusedItem()?.primaryAction();
@@ -751,11 +765,56 @@ export function Explorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAutoExpandNotebookId]);
 
+  // Task U31c, 6-D1: the status dot (6) moves from the Discussion header
+  // to the Notebook row (2), as the notebook's status: running while one
+  // of its discussions is running, idle otherwise. Two sources, as the
+  // Explorer already uses: this tab's own run of the open discussion
+  // (isRunning, the same value as the Run button, so the two never
+  // disagree), and the signed-in user's execution lock, polled above,
+  // which also sees a run started in another tab or window.
+  const notebookOf = (discussionId: string | null) =>
+    discussionId
+      ? (discussions.find((d) => d.id === discussionId)?.notebook_id ?? null)
+      : null;
+  function isNotebookRunning(notebookId: string): boolean {
+    return (
+      (isRunning && notebookOf(activeDiscussionId) === notebookId) ||
+      notebookOf(executingDiscussionId) === notebookId
+    );
+  }
+  const currentNotebookName =
+    notebooks.find((n) => n.id === currentNotebookId)?.name ?? null;
+  const currentNotebookRunning = currentNotebookId
+    ? isNotebookRunning(currentNotebookId)
+    : false;
+
   return (
     <section>
-      {/* Task U31b, 3-D1: the heading and the Notebook row stay at the
-          top while a long list of discussions scrolls (globals.css). */}
-      <h2 className="explorer-heading">Explorer</h2>
+      {/* Task U31c, 1-D3: the "Explorer" heading is now over both left
+          panels (Workspace). The Notebook row stays at the top while a
+          long list of discussions scrolls (3-D1, globals.css). */}
+      {/* The status as words, for a screen reader: the dot on the
+          Notebook row is a picture, and text inside the row would change
+          the row's name, by which the tree is navigated. Outside the
+          tree, visually hidden, and the one role="status" on the main
+          screen, as the dot's group was before. */}
+      {currentNotebookId && (
+        <span
+          role="status"
+          data-notebook-status={currentNotebookRunning ? "running" : "idle"}
+          aria-label={`${currentNotebookRunning ? "Running" : "Idle"}: notebook ${currentNotebookName ?? ""}`}
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clipPath: "inset(50%)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {currentNotebookRunning ? "Running" : "Idle"}
+        </span>
+      )}
       {deleteError && <p>{deleteError}</p>}
       {exportError && <p>{exportError}</p>}
       <RenameDialog
@@ -840,7 +899,10 @@ export function Explorer({
                 >
                   {isExpanded ? "▼" : "▶"}
                 </span>
-                <span aria-hidden="true">📓</span>
+                {/* Task U31c, 2-D1: the same book as in the Notebook
+                    bar, smaller, with no letters. Blue: this is the
+                    current notebook, as its book in the bar. */}
+                <NotebookBookIcon letters="" selected size={24} />
                 {/* Name and rollup stacked, with the heading holding
                     ONLY the name. The rollup lived inside the <h3>
                     first, which made the heading's own text "Alpha\nNo
@@ -849,7 +911,40 @@ export function Explorer({
                     text, and wrong regardless: the heading is the
                     notebook's title, not a place to park metadata. */}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h3 style={{ margin: 0, fontSize: "1em" }}>{data.name}</h3>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 7 }}
+                  >
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "1em",
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {data.name}
+                    </h3>
+                    {/* Task U31c, 6-D1: the status dot, next to the
+                        name. Read out by the status above. */}
+                    {(() => {
+                      const running = isNotebookRunning(data.notebookId);
+                      return (
+                        <span
+                          aria-hidden="true"
+                          className="notebook-status-dot"
+                          data-status-dot={running ? "running" : "idle"}
+                          title={running ? "Running" : "Idle"}
+                          style={{
+                            background: running
+                              ? "var(--status-running)"
+                              : "var(--status-idle)",
+                          }}
+                        />
+                      );
+                    })()}
+                  </div>
                   {/* Task 55c. The notebook's measured total.
 
                       aria-hidden, and that is a real trade rather than
@@ -887,6 +982,7 @@ export function Explorer({
                       // keeps Delete last, furthest from the pointer's
                       // resting place when the menu opens.
                       label: "Add discussion",
+                      icon: "add-discussion",
                       onSelect: () =>
                         setAddTarget({
                           notebookId: data.notebookId,
@@ -895,6 +991,7 @@ export function Explorer({
                     },
                     {
                       label: "Rename",
+                      icon: "rename",
                       onSelect: () =>
                         setRenameTarget({
                           kind: "notebook",
@@ -904,11 +1001,13 @@ export function Explorer({
                     },
                     {
                       label: "Export",
+                      icon: "export",
                       onSelect: () =>
                         handleExportNotebook(data.notebookId, data.name),
                     },
                     {
                       label: "Delete notebook",
+                      icon: "delete",
                       destructive: true,
                       onSelect: () =>
                         handleDeleteNotebook(data.notebookId, data.name),
@@ -935,7 +1034,8 @@ export function Explorer({
                 fontWeight: isActive ? "bold" : "normal",
               }}
             >
-              <span aria-hidden="true">💬</span>
+              {/* Task U31c, 3-D2: two overlapping speech bubbles. */}
+              <DiscussionIcon />
               <span style={{ flex: 1 }}>{data.name}</span>
               {isExecuting && (
                 <span
@@ -957,6 +1057,7 @@ export function Explorer({
                 items={[
                   {
                     label: "Rename",
+                    icon: "rename",
                     onSelect: () =>
                       setRenameTarget({
                         kind: "discussion",
@@ -970,11 +1071,13 @@ export function Explorer({
                     // two menus read the same way. This one emits
                     // markdown, not .pact.
                     label: "Export",
+                    icon: "export",
                     onSelect: () =>
                       handleExportDiscussion(data.discussionId, data.name),
                   },
                   {
                     label: "Delete discussion",
+                    icon: "delete",
                     destructive: true,
                     onSelect: () =>
                       handleDeleteDiscussion(data.discussionId, data.name),

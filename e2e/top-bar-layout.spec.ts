@@ -88,7 +88,8 @@ type Box = { x: number; y: number; width: number; height: number };
 
 async function headerControls(page: Page) {
   const header = page.locator("header");
-  const names = ["New Notebook", "Run", "Import", "Settings", "Account"];
+  // Task U31c: Import and Settings may be in More at narrow widths.
+  const names = ["New Notebook", "Run", "Account"];
   const boxes: { name: string; box: Box }[] = [];
   for (const name of names) {
     boxes.push({
@@ -117,11 +118,16 @@ for (const width of [1512, 1440, 1280, 1080, 800]) {
   }) => {
     await page.setViewportSize({ width, height: 800 });
     const header = page.locator("header");
+    // Task U31c: the Top bar re-measures after a resize (lib/topBar.ts);
+    // wait until its controls fit.
+    await expect
+      .poll(() => header.evaluate((h) => h.scrollWidth <= h.clientWidth))
+      .toBe(true);
     const dropdown = header.getByRole("combobox", { name: "Provider" });
     await expect(dropdown).toBeVisible();
 
     // Every control wholly inside the window, none overlapping, and
-    // neighbours on one line at least 8px apart (it was about 4px).
+    // neighbours apart. Task U31c (4-D4): always one line, 6px apart.
     const controls = await headerControls(page);
     for (const { name, box } of controls) {
       expect(box.x, name).toBeGreaterThanOrEqual(0);
@@ -130,16 +136,14 @@ for (const width of [1512, 1440, 1280, 1080, 800]) {
     for (let i = 1; i < controls.length; i++) {
       const a = controls[i - 1].box;
       const b = controls[i].box;
-      const sameLine = Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) < 8;
-      if (sameLine) {
-        expect(
-          b.x - (a.x + a.width),
-          `${controls[i - 1].name} to ${controls[i].name}`,
-        ).toBeGreaterThanOrEqual(8);
-      } else {
-        // A wrap starts a new line below, never overlapping the last.
-        expect(b.y, controls[i].name).toBeGreaterThanOrEqual(a.y + a.height);
-      }
+      expect(
+        Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)),
+        `${controls[i].name} on the first line`,
+      ).toBeLessThan(1);
+      expect(
+        b.x - (a.x + a.width),
+        `${controls[i - 1].name} to ${controls[i].name}`,
+      ).toBeGreaterThanOrEqual(5);
     }
 
     // The dropdown looks like the grey buttons beside it: same
@@ -168,15 +172,11 @@ for (const width of [1512, 1440, 1280, 1080, 800]) {
     expect(select.border).toBe(model.border);
     expect(Math.abs(select.height - model.height)).toBeLessThanOrEqual(1);
 
-    // The discussion header: the run status dot at the right end rather
-    // than floating mid-row. Task 96 removed the Export button that sat
-    // beside it.
+    // The discussion header. Task U31c (6-D1) moved the run status dot
+    // to the Notebook row (top-bar-p3.spec.ts); Task 96 removed the
+    // Export button that sat beside it.
     const group = page.getByRole("group", { name: "Active discussion" });
-    const groupBox = (await group.boundingBox())!;
-    const statusBox = (await group.getByRole("status").boundingBox())!;
-    expect(
-      groupBox.x + groupBox.width - (statusBox.x + statusBox.width),
-    ).toBeLessThanOrEqual(16);
+    await expect(group.getByRole("status")).toHaveCount(0);
     await expect(group.getByRole("button")).toHaveCount(0);
 
     // Room above the composer: its box starts at least 10px below the
