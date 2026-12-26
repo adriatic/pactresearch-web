@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chooseRowAction } from "./rowMenuActions";
+import { replaceComposerText } from "./composerText";
 import {
   contrastSweep,
   expectPageTheme,
@@ -148,15 +149,34 @@ async function sweepApp(page: Page) {
     cancel(model),
   );
 
-  const context = page.getByRole("dialog", {
-    name: "What to send with this question",
-  });
-  await dialog(
-    "Choose… (context)",
-    () => page.getByRole("button", { name: "Choose…" }).click(),
-    context,
-    cancel(context),
+  // Task U31d: the View bar's Context list, then with the LLM's
+  // suggested ticks (Ask the LLM, answered here by a stand-in).
+  const contextTab = page.getByRole("tab", { name: "Context" });
+  await contextTab.click();
+  const contextPanel = page.locator("[data-context-panel]");
+  await expect(contextPanel.locator("[data-context-turn]")).toHaveCount(10);
+  await sweepInto(areas, "Context list", contextPanel);
+  await replaceComposerText(page.getByLabel("Prompt"), "Which ones matter?");
+  const turnIds = await contextPanel
+    .locator("[data-context-turn]")
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-turn-id")!));
+  await page.route("**/api/context-advice", (route) =>
+    route.fulfill({
+      json: {
+        suggestions: [
+          { turnId: turnIds[0], why: "Same subject as the prompt" },
+        ],
+        unknown: 1,
+        offered: turnIds,
+        notOffered: 0,
+      },
+    }),
   );
+  await page.getByRole("button", { name: "Ask the LLM" }).click();
+  await expect(contextPanel.locator("[data-advice-line]")).toBeVisible();
+  await sweepInto(areas, "Context list (LLM suggestions)", contextPanel);
+  await page.unroute("**/api/context-advice");
+  await contextTab.click();
 
   // Dialogs from the row menu.
   const nbName = (await notebookRow.locator("h3").first().innerText()).trim();
@@ -204,8 +224,8 @@ for (const theme of ["light", "dark"] as const) {
       totalTimeMs: 134_000,
     });
     const { admin, userId, discussionId } = seeded;
-    // A run-time line under the notebook, and ten answers so the
-    // composer shows its context line with Choose….
+    // A run-time line under the notebook, and ten answers for the
+    // Context list.
     await admin.from("execution_timings").insert({
       user_id: userId,
       discussion_id: discussionId,
@@ -263,10 +283,11 @@ for (const theme of ["light", "dark"] as const) {
       timeout: 15_000,
     });
     await expect(page.getByText("Answer 10,")).toBeVisible();
-    // The context line under the composer (ten turns bring it up).
-    await expect(page.locator("[data-context-summary]")).toBeVisible({
-      timeout: 15_000,
-    });
+    // Task U31d: the View bar's line of what the next Run sends.
+    await expect(page.locator("[data-context-next]")).toHaveText(
+      "Next Run sends all 10 earlier answers",
+      { timeout: 15_000 },
+    );
     // An empty composer, so its placeholder is drawn. (It keeps the last
     // prompt otherwise.)
     await page.getByLabel("Prompt").click();
@@ -301,7 +322,7 @@ for (const theme of ["light", "dark"] as const) {
       "Claude · claude-sonnet-5", // response cell label
       "Answer 10, with", // response text
       "status dot",
-      "With this question", // the composer's context line
+      "Next Run sends", // the View bar's line (Task U31d)
       "The file could not be imported", // import summary
     ]) {
       expect(

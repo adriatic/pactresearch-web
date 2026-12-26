@@ -1,7 +1,6 @@
 "use client";
 
-import { ContextDialog } from "./ContextDialog";
-import { contextSummary } from "./contextSummary";
+import { ViewBar, type ContextAdvice } from "./ViewBar";
 import { useHistoryPlan } from "./useHistoryPlan";
 import type { ContextChoice } from "@/lib/historyPlan";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -90,7 +89,10 @@ import {
 // Used for every Panel in a vertical Group whose content scrolls.
 function TouchScroll({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ height: "100%", overflowY: "auto", touchAction: "pan-y" }}>
+    <div
+      data-transcript-scroll
+      style={{ height: "100%", overflowY: "auto", touchAction: "pan-y" }}
+    >
       {children}
     </div>
   );
@@ -455,11 +457,18 @@ export function Workspace({
   const [contextChoice, setContextChoice] = useState<ContextChoice | undefined>(
     undefined,
   );
-  const [showContextDialog, setShowContextDialog] = useState(false);
+  // Task U31d (design part 11): the View bar's Context list, open or
+  // closed, and the LLM's suggested ticks (Ask the LLM), which last until
+  // the next Run, as the ticks do.
+  const [contextOpen, setContextOpen] = useState(false);
+  const [contextAdvice, setContextAdvice] = useState<ContextAdvice | null>(
+    null,
+  );
   if (activeDiscussionId !== hintDiscussionId) {
     setHintDiscussionId(activeDiscussionId);
     setFollowUpHint(null);
     setContextChoice(undefined);
+    setContextAdvice(null);
   }
 
   // Task 49. Clear the composer and point it at this response's own
@@ -469,6 +478,7 @@ export function Workspace({
   // one earlier turn.
   function handleAskAbout(responseId: string, responseText: string) {
     setContextChoice({ turnIds: [responseId] });
+    setContextAdvice(null);
     handleContinue(responseText);
   }
 
@@ -496,7 +506,10 @@ export function Workspace({
 
   function runWithChoice() {
     void execution.run(contextChoice).then((succeeded) => {
-      if (succeeded) setContextChoice(undefined);
+      if (succeeded) {
+        setContextChoice(undefined);
+        setContextAdvice(null);
+      }
     });
   }
 
@@ -597,18 +610,6 @@ export function Workspace({
             saved.includes(provider) ? saved : [...saved, provider],
           )
         }
-      />
-      <ContextDialog
-        open={showContextDialog}
-        turns={completedTurns}
-        choice={contextChoice}
-        discussionId={activeDiscussionId}
-        content={execution.content}
-        onCancel={() => setShowContextDialog(false)}
-        onDone={(choice) => {
-          setContextChoice(choice);
-          setShowContextDialog(false);
-        }}
       />
       <ModelTierDialog
         open={showModelTier}
@@ -953,65 +954,56 @@ export function Workspace({
                     onNaturalHeightChange={setComposerNaturalHeight}
                   />
                 }
-                below={
-                  historyPlan?.showHint && (
-                    <div
-                      data-context-line
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        padding: "4px 8px",
-                        fontSize: "0.85em",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      <span data-context-summary>
-                        {contextChoice ? "Your choice. " : ""}
-                        {contextSummary(historyPlan)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowContextDialog(true)}
-                      >
-                        Choose…
-                      </button>
-                      {contextChoice && (
-                        <button
-                          type="button"
-                          onClick={() => setContextChoice(undefined)}
-                        >
-                          Send all turns
-                        </button>
-                      )}
-                    </div>
-                  )
-                }
                 response={
-                  <TouchScroll>
-                    <DiscussionContent
+                  <div
+                    style={{
+                      height: "100%",
+                      display: "flex",
+                      flexDirection: "column",
+                    }}
+                  >
+                    {/* Task U31d (design part 11): the View bar, between
+                        the Composer and the Transcript. */}
+                    <ViewBar
+                      open={contextOpen}
+                      onOpenChange={setContextOpen}
+                      turns={completedTurns}
+                      choice={contextChoice}
+                      onChoiceChange={setContextChoice}
+                      plan={historyPlan}
                       discussionId={activeDiscussionId}
-                      history={execution.history}
-                      streamedResponse={execution.streamedResponse}
-                      streamedResponseCreatedAt={
-                        execution.streamedResponseCreatedAt
-                      }
-                      isStreaming={execution.isStreaming}
-                      // Same `loading` as the Run button and ComposerHeader's
-                      // status dot -- task 42 Part C reuses it rather than
-                      // introducing a third source of truth for "is it running".
-                      isRunning={execution.loading}
-                      onContinue={handleContinue}
-                      onAskAbout={handleAskAbout}
-                      // Task D17k: a refused key is shown above the
-                      // composer instead (RunKeyError), not here too.
-                      executionError={
-                        runKeyProvider ? null : execution.executionError
-                      }
-                      notebookCount={notebookCount}
+                      promptText={docToPlainText(execution.content)}
+                      advice={contextAdvice}
+                      onAdvice={setContextAdvice}
+                      onOpenKeys={openAccountKeys}
+                      runDisabled={execution.loading}
                     />
-                  </TouchScroll>
+                    <div style={{ flex: 1, minHeight: 0 }}>
+                      <TouchScroll>
+                        <DiscussionContent
+                          discussionId={activeDiscussionId}
+                          history={execution.history}
+                          streamedResponse={execution.streamedResponse}
+                          streamedResponseCreatedAt={
+                            execution.streamedResponseCreatedAt
+                          }
+                          isStreaming={execution.isStreaming}
+                          // Same `loading` as the Run button and ComposerHeader's
+                          // status dot -- task 42 Part C reuses it rather than
+                          // introducing a third source of truth for "is it running".
+                          isRunning={execution.loading}
+                          onContinue={handleContinue}
+                          onAskAbout={handleAskAbout}
+                          // Task D17k: a refused key is shown above the
+                          // composer instead (RunKeyError), not here too.
+                          executionError={
+                            runKeyProvider ? null : execution.executionError
+                          }
+                          notebookCount={notebookCount}
+                        />
+                      </TouchScroll>
+                    </div>
+                  </div>
                 }
               />
             </>

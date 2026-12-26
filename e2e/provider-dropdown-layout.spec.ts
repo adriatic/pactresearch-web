@@ -71,6 +71,16 @@ for (const width of [1512, 1280, 1100, 1024, 900, 800]) {
     await expect(header.getByText("Provider:")).toHaveCount(0);
     await expect(dropdown.locator("option:checked")).toHaveText("Claude");
 
+    // Task U31d: and until Model and the dropdown sit one gap apart. In
+    // WebKit the boxes could be read while the bar was still re-laying
+    // out after the resize (a gap of 218 px once in U31d's local run,
+    // then 0 failures in 6 on the next run).
+    const gap = async () => {
+      const mb = (await model.boundingBox())!;
+      const db = (await dropdown.boundingBox())!;
+      return db.x - (mb.x + mb.width);
+    };
+    await expect.poll(gap).toBeLessThan(10);
     const m = (await model.boundingBox())!;
     const d = (await dropdown.boundingBox())!;
     // Same line: their vertical middles agree.
