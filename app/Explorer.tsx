@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { resolveCurrentNotebookId } from "@/lib/notebookBar";
 import {
   syncDataLoaderFeature,
   hotkeysCoreFeature,
@@ -8,6 +9,8 @@ import {
 } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
 import { RowMenu } from "./RowMenu";
+import { NotebookBookIcon } from "./NotebookBookIcon";
+import { DiscussionIcon } from "./DiscussionIcon";
 import { RenameDialog, type RenameTarget } from "./RenameDialog";
 import { DeleteDialog, type DeleteTarget } from "./DeleteDialog";
 import {
@@ -112,6 +115,11 @@ function persistExpandedItems(expandedItems: string[]) {
   }
 }
 
+// Task U31c: see the tree's hotkeys below.
+function focusIsOnRow(): boolean {
+  return document.activeElement?.getAttribute("role") === "treeitem";
+}
+
 export function Explorer({
   activeDiscussionId,
   selectedNotebookId,
@@ -126,6 +134,8 @@ export function Explorer({
   refetchToken,
   onOpenItemGone,
   onNotebookCountChange,
+  chosenNotebookId,
+  onNotebooksChange,
 }: {
   activeDiscussionId: string | null;
   // The notebook NotebookCreator's "Add a discussion to this notebook"
@@ -170,6 +180,19 @@ export function Explorer({
   // Task 91. How many notebooks the tree holds, after each load; the
   // work area's hint for no discussion open depends on it.
   onNotebookCountChange: (count: number) => void;
+  // Task U31a (redesign prototype). The notebook last chosen in the
+  // Notebook bar (area 10), or by opening one of its discussions, or by
+  // making it. The Explorer (area 1) shows only the current notebook's
+  // row (2) and its discussion rows (3); which one is current is decided
+  // here, from this tree's own data (resolveCurrentNotebookId), so the
+  // tree never shows a frame of all notebooks first.
+  chosenNotebookId: string | null;
+  // Task U31a. After each load or local change: every notebook, for the
+  // Notebook bar, and which one is current.
+  onNotebooksChange: (
+    notebooks: { id: string; name: string | null }[],
+    currentNotebookId: string | null,
+  ) => void;
 }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
@@ -288,6 +311,20 @@ export function Explorer({
     // returnToken (task 74): the same refetch when the user comes back
     // from another tab or window, where a run may have finished.
   }, [refetchToken, isRunning, returnToken]);
+
+  // Task U31a. The current notebook (see chosenNotebookId above). Before
+  // the first load there are no notebooks, so it is null and the tree is
+  // empty anyway.
+  const currentNotebookId = resolveCurrentNotebookId(
+    notebooks.map((n) => n.id),
+    chosenNotebookId,
+    discussions.find((d) => d.id === activeDiscussionId)?.notebook_id ?? null,
+  );
+  useEffect(() => {
+    if (treeLoadVersion === 0 || !Array.isArray(notebooks)) return;
+    onNotebooksChange(notebooks, currentNotebookId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notebooks, treeLoadVersion, currentNotebookId]);
 
   // Task 91. After each load (and a local change), tell the work area how
   // many notebooks there are. Not before the first load: until then the
@@ -571,7 +608,11 @@ export function Explorer({
         return { kind: "root" };
       },
       getChildren: (itemId) => {
-        if (itemId === ROOT_ID) return notebooks.map((n) => n.id);
+        // Task U31a: only the current notebook (area 2), not every one.
+        if (itemId === ROOT_ID)
+          return currentNotebookId
+            ? [currentNotebookId]
+            : notebooks.map((n) => n.id);
         const isNotebook = notebooks.some((n) => n.id === itemId);
         if (!isNotebook) return [];
         const childDiscussionIds = discussions
@@ -626,9 +667,15 @@ export function Explorer({
     // doesn't touch it either, so doubling it up here isn't needed.
     // Two separate entries, not one: HotkeyConfig only matches a single
     // key (or Shift/Ctrl+key combo) per entry, not a list of alternatives.
+    //
+    // Task U31c: only while the focus is on a row itself. A row's "⋮"
+    // button and its menu's items sit inside the row, and with these
+    // keys taken (and their default prevented) by the tree, Enter and
+    // Space never pressed them: the row menus worked only with a mouse.
     hotkeys: {
       customPrimaryActionEnter: {
         hotkey: "enter",
+        isEnabled: focusIsOnRow,
         preventDefault: true,
         handler: (_e, tree) => {
           tree.getFocusedItem()?.primaryAction();
@@ -636,6 +683,7 @@ export function Explorer({
       },
       customPrimaryActionSpace: {
         hotkey: "space",
+        isEnabled: focusIsOnRow,
         preventDefault: true,
         handler: (_e, tree) => {
           tree.getFocusedItem()?.primaryAction();
@@ -663,7 +711,7 @@ export function Explorer({
   useEffect(() => {
     tree.rebuildTree();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notebooks, discussions]);
+  }, [notebooks, discussions, currentNotebookId]);
 
   // A restored/selected discussion must never be invisible behind a
   // collapsed row — ports pact-react-v3's fix for the same gap (first
@@ -697,6 +745,17 @@ export function Explorer({
     }
   }
 
+  // Task U31a. A notebook just made current shows its discussion rows
+  // (3) at once: expanded once each time the current notebook changes,
+  // and left alone after that, so the user can still collapse it.
+  const [autoExpandedCurrentId, setAutoExpandedCurrentId] = useState<
+    string | null
+  >(null);
+  if (currentNotebookId && currentNotebookId !== autoExpandedCurrentId) {
+    setAutoExpandedCurrentId(currentNotebookId);
+    setPendingAutoExpandNotebookId(currentNotebookId);
+  }
+
   useEffect(() => {
     if (!pendingAutoExpandNotebookId) return;
     const notebookItem = tree.getItemInstance(pendingAutoExpandNotebookId);
@@ -706,9 +765,56 @@ export function Explorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAutoExpandNotebookId]);
 
+  // Task U31c, 6-D1: the status dot (6) moves from the Discussion header
+  // to the Notebook row (2), as the notebook's status: running while one
+  // of its discussions is running, idle otherwise. Two sources, as the
+  // Explorer already uses: this tab's own run of the open discussion
+  // (isRunning, the same value as the Run button, so the two never
+  // disagree), and the signed-in user's execution lock, polled above,
+  // which also sees a run started in another tab or window.
+  const notebookOf = (discussionId: string | null) =>
+    discussionId
+      ? (discussions.find((d) => d.id === discussionId)?.notebook_id ?? null)
+      : null;
+  function isNotebookRunning(notebookId: string): boolean {
+    return (
+      (isRunning && notebookOf(activeDiscussionId) === notebookId) ||
+      notebookOf(executingDiscussionId) === notebookId
+    );
+  }
+  const currentNotebookName =
+    notebooks.find((n) => n.id === currentNotebookId)?.name ?? null;
+  const currentNotebookRunning = currentNotebookId
+    ? isNotebookRunning(currentNotebookId)
+    : false;
+
   return (
     <section>
-      <h2>Explorer</h2>
+      {/* Task U31c, 1-D3: the "Explorer" heading is now over both left
+          panels (Workspace). The Notebook row stays at the top while a
+          long list of discussions scrolls (3-D1, globals.css). */}
+      {/* The status as words, for a screen reader: the dot on the
+          Notebook row is a picture, and text inside the row would change
+          the row's name, by which the tree is navigated. Outside the
+          tree, visually hidden, and the one role="status" on the main
+          screen, as the dot's group was before. */}
+      {currentNotebookId && (
+        <span
+          role="status"
+          data-notebook-status={currentNotebookRunning ? "running" : "idle"}
+          aria-label={`${currentNotebookRunning ? "Running" : "Idle"}: notebook ${currentNotebookName ?? ""}`}
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clipPath: "inset(50%)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {currentNotebookRunning ? "Running" : "Idle"}
+        </span>
+      )}
       {deleteError && <p>{deleteError}</p>}
       {exportError && <p>{exportError}</p>}
       <RenameDialog
@@ -773,13 +879,18 @@ export function Explorer({
               <div
                 key={item.getId()}
                 {...item.getProps()}
+                className="explorer-notebook-row"
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
                   padding: `4px 8px 4px ${paddingLeft}px`,
                   cursor: "pointer",
-                  background: isSelected ? "var(--selected)" : "transparent",
+                  // Opaque, not transparent (task U31b): the row is
+                  // sticky, and discussions scroll under it.
+                  background: isSelected
+                    ? "var(--selected)"
+                    : "var(--background)",
                 }}
               >
                 <span
@@ -788,7 +899,10 @@ export function Explorer({
                 >
                   {isExpanded ? "▼" : "▶"}
                 </span>
-                <span aria-hidden="true">📓</span>
+                {/* Task U31c, 2-D1: the same book as in the Notebook
+                    bar, smaller, with no letters. Blue: this is the
+                    current notebook, as its book in the bar. */}
+                <NotebookBookIcon letters="" selected size={24} />
                 {/* Name and rollup stacked, with the heading holding
                     ONLY the name. The rollup lived inside the <h3>
                     first, which made the heading's own text "Alpha\nNo
@@ -797,7 +911,40 @@ export function Explorer({
                     text, and wrong regardless: the heading is the
                     notebook's title, not a place to park metadata. */}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h3 style={{ margin: 0, fontSize: "1em" }}>{data.name}</h3>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 7 }}
+                  >
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "1em",
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {data.name}
+                    </h3>
+                    {/* Task U31c, 6-D1: the status dot, next to the
+                        name. Read out by the status above. */}
+                    {(() => {
+                      const running = isNotebookRunning(data.notebookId);
+                      return (
+                        <span
+                          aria-hidden="true"
+                          className="notebook-status-dot"
+                          data-status-dot={running ? "running" : "idle"}
+                          title={running ? "Running" : "Idle"}
+                          style={{
+                            background: running
+                              ? "var(--status-running)"
+                              : "var(--status-idle)",
+                          }}
+                        />
+                      );
+                    })()}
+                  </div>
                   {/* Task 55c. The notebook's measured total.
 
                       aria-hidden, and that is a real trade rather than
@@ -835,6 +982,7 @@ export function Explorer({
                       // keeps Delete last, furthest from the pointer's
                       // resting place when the menu opens.
                       label: "Add discussion",
+                      icon: "add-discussion",
                       onSelect: () =>
                         setAddTarget({
                           notebookId: data.notebookId,
@@ -843,6 +991,7 @@ export function Explorer({
                     },
                     {
                       label: "Rename",
+                      icon: "rename",
                       onSelect: () =>
                         setRenameTarget({
                           kind: "notebook",
@@ -852,11 +1001,13 @@ export function Explorer({
                     },
                     {
                       label: "Export",
+                      icon: "export",
                       onSelect: () =>
                         handleExportNotebook(data.notebookId, data.name),
                     },
                     {
                       label: "Delete notebook",
+                      icon: "delete",
                       destructive: true,
                       onSelect: () =>
                         handleDeleteNotebook(data.notebookId, data.name),
@@ -883,7 +1034,8 @@ export function Explorer({
                 fontWeight: isActive ? "bold" : "normal",
               }}
             >
-              <span aria-hidden="true">💬</span>
+              {/* Task U31c, 3-D2: two overlapping speech bubbles. */}
+              <DiscussionIcon />
               <span style={{ flex: 1 }}>{data.name}</span>
               {isExecuting && (
                 <span
@@ -905,6 +1057,7 @@ export function Explorer({
                 items={[
                   {
                     label: "Rename",
+                    icon: "rename",
                     onSelect: () =>
                       setRenameTarget({
                         kind: "discussion",
@@ -918,11 +1071,13 @@ export function Explorer({
                     // two menus read the same way. This one emits
                     // markdown, not .pact.
                     label: "Export",
+                    icon: "export",
                     onSelect: () =>
                       handleExportDiscussion(data.discussionId, data.name),
                   },
                   {
                     label: "Delete discussion",
+                    icon: "delete",
                     destructive: true,
                     onSelect: () =>
                       handleDeleteDiscussion(data.discussionId, data.name),

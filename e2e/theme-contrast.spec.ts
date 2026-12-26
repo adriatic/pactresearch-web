@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chooseRowAction } from "./rowMenuActions";
+import { replaceComposerText } from "./composerText";
 import {
   contrastSweep,
   expectPageTheme,
@@ -10,6 +11,7 @@ import {
   seedSignedIn,
   type ContrastItem,
 } from "./themeHelpers";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task D11. A contrast sweep on a light and a dark device (Task D11g:
 // the page follows the device, emulated here): every piece of text the
@@ -48,6 +50,11 @@ const LIGHT_KNOWN_BELOW: { fg: string; bg?: string; why: string }[] = [
     fg: "#4ec94e",
     why: "--status-idle #4ec94e: the idle dot and the last run time beside it (2.2:1)",
   },
+  {
+    fg: "#e05252",
+    bg: "#dbe9ff",
+    why: "Task U31c: --status-running, the running dot on the selected Notebook row (3.1:1; a shape, so above WCAG's 3:1 for non-text; question U31c-D4)",
+  },
 ];
 
 test.setTimeout(180_000);
@@ -76,7 +83,7 @@ async function sweepApp(page: Page) {
   // Main screen. The status dot is a shape, not text: mark it so the
   // sweep measures it against what is behind it.
   await page
-    .locator('[role="status"] span[title]')
+    .locator("[data-status-dot]")
     .first()
     .evaluate((el) => el.setAttribute("data-contrast-mark", "status dot"));
   await sweepInto(areas, "Main screen", page.locator("body"));
@@ -142,15 +149,34 @@ async function sweepApp(page: Page) {
     cancel(model),
   );
 
-  const context = page.getByRole("dialog", {
-    name: "What to send with this question",
-  });
-  await dialog(
-    "Choose… (context)",
-    () => page.getByRole("button", { name: "Choose…" }).click(),
-    context,
-    cancel(context),
+  // Task U31d: the View bar's Context list, then with the LLM's
+  // suggested ticks (Ask the LLM, answered here by a stand-in).
+  const contextTab = page.getByRole("tab", { name: "Context" });
+  await contextTab.click();
+  const contextPanel = page.locator("[data-context-panel]");
+  await expect(contextPanel.locator("[data-context-turn]")).toHaveCount(10);
+  await sweepInto(areas, "Context list", contextPanel);
+  await replaceComposerText(page.getByLabel("Prompt"), "Which ones matter?");
+  const turnIds = await contextPanel
+    .locator("[data-context-turn]")
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-turn-id")!));
+  await page.route("**/api/context-advice", (route) =>
+    route.fulfill({
+      json: {
+        suggestions: [
+          { turnId: turnIds[0], why: "Same subject as the prompt" },
+        ],
+        unknown: 1,
+        offered: turnIds,
+        notOffered: 0,
+      },
+    }),
   );
+  await page.getByRole("button", { name: "Ask the LLM" }).click();
+  await expect(contextPanel.locator("[data-advice-line]")).toBeVisible();
+  await sweepInto(areas, "Context list (LLM suggestions)", contextPanel);
+  await page.unroute("**/api/context-advice");
+  await contextTab.click();
 
   // Dialogs from the row menu.
   const nbName = (await notebookRow.locator("h3").first().innerText()).trim();
@@ -176,6 +202,15 @@ async function sweepApp(page: Page) {
     () => report.getByRole("button", { name: "Close" }).click(),
   );
 
+  // Task U31a: an empty notebook, chosen in the Notebook bar.
+  await chooseNotebookInBar(page, "E2E theme-sweep empty");
+  await expect(page.getByText("No discussions yet.")).toBeVisible();
+  await sweepInto(
+    areas,
+    "Empty notebook",
+    page.locator("[data-explorer-column] section").first(),
+  );
+
   return areas;
 }
 
@@ -189,8 +224,8 @@ for (const theme of ["light", "dark"] as const) {
       totalTimeMs: 134_000,
     });
     const { admin, userId, discussionId } = seeded;
-    // A run-time line under the notebook, and ten answers so the
-    // composer shows its context line with Choose….
+    // A run-time line under the notebook, and ten answers for the
+    // Context list.
     await admin.from("execution_timings").insert({
       user_id: userId,
       discussion_id: discussionId,
@@ -232,11 +267,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await openSeededDiscussion(page, seeded);
     await expectPageTheme(page, theme);
-    await page
-      .getByRole("treeitem", { name: "E2E theme-sweep empty", exact: true })
-      .locator("h3")
-      .click();
-    await expect(page.getByText("No discussions yet.")).toBeVisible();
+    // Task U31a: the empty notebook is in the Notebook bar, not in the
+    // Explorer, until it is chosen; its "No discussions yet." is swept
+    // last, on its own (sweepApp), since choosing it closes the open
+    // discussion.
     await expect(page.getByLabel("Currently running")).toBeVisible();
     // An import summary: a file that is not a .pact export, so the
     // headline is the red one.
@@ -249,10 +283,11 @@ for (const theme of ["light", "dark"] as const) {
       timeout: 15_000,
     });
     await expect(page.getByText("Answer 10,")).toBeVisible();
-    // The context line under the composer (ten turns bring it up).
-    await expect(page.locator("[data-context-summary]")).toBeVisible({
-      timeout: 15_000,
-    });
+    // Task U31d: the View bar's line of what the next Run sends.
+    await expect(page.locator("[data-context-next]")).toHaveText(
+      "Next Run sends all 10 earlier answers",
+      { timeout: 15_000 },
+    );
     // An empty composer, so its placeholder is drawn. (It keeps the last
     // prompt otherwise.)
     await page.getByLabel("Prompt").click();
@@ -283,11 +318,11 @@ for (const theme of ["light", "dark"] as const) {
       seeded.discussionName, // selected row
       "2m 14s", // run-time line
       "● Running", // running badge
-      "No discussions yet.",
+      "E2E theme-sweep empty", // Notebook bar (task U31a)
       "Claude · claude-sonnet-5", // response cell label
       "Answer 10, with", // response text
       "status dot",
-      "With this question", // the composer's context line
+      "Next Run sends", // the View bar's line (Task U31d)
       "The file could not be imported", // import summary
     ]) {
       expect(
@@ -295,6 +330,12 @@ for (const theme of ["light", "dark"] as const) {
         `main screen sweep includes "${expected}"`,
       ).toBe(true);
     }
+    expect(
+      areas["Empty notebook"].some((i) =>
+        i.text.includes("No discussions yet."),
+      ),
+      'the empty notebook sweep includes "No discussions yet."',
+    ).toBe(true);
     expect(
       areas["Main screen"].some((i) => i.kind === "placeholder"),
       "the composer placeholder was measured",

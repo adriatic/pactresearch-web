@@ -7,6 +7,7 @@ import {
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction } from "./rowMenuActions";
 import { replaceComposerText } from "./composerText";
+import { topBarControl } from "./topBarHelpers";
 
 // Task 84. A notebook or discussion deleted in one tab, while another tab
 // shows it. On coming back to that other tab (task 74's reload), the work
@@ -230,7 +231,8 @@ async function expectWorkAreaCleared(page: Page, message: string) {
   await expect(
     header.getByRole("button", { name: "Run", exact: true }),
   ).toBeDisabled();
-  await expect(header.getByRole("button", { name: "Settings" })).toBeDisabled();
+  await expect(await topBarControl(page, "Settings")).toBeDisabled();
+  await page.keyboard.press("Escape");
 }
 
 test("notebook deleted in another tab: the work area clears, says so, and keeps the unsent prompt", async ({
@@ -394,10 +396,8 @@ test("Settings is off from the moment the deleted message appears", async ({
 }) => {
   const { notebookName } = await seedAndSignIn(page, context);
   await openDiscussion(page, notebookName);
-  const settings = page
-    .locator("header[data-switch-ms]")
-    .getByRole("button", { name: "Settings" });
-  await expect(settings).toBeEnabled();
+  await expect(await topBarControl(page, "Settings")).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   await leavePage(page);
   await deleteInOtherTab(context, notebookName, "discussion");
@@ -407,7 +407,9 @@ test("Settings is off from the moment the deleted message appears", async ({
   await expect(page.getByText(DISCUSSION_GONE)).toBeVisible({
     timeout: 15_000,
   });
+  const settings = await topBarControl(page, "Settings");
   expect(await settings.isDisabled()).toBe(true);
+  await page.keyboard.press("Escape");
   await expectWorkAreaCleared(page, DISCUSSION_GONE);
 });
 
@@ -417,10 +419,7 @@ test("an open Settings dialog closes with the deleted message and does not come 
 }) => {
   const { notebookName } = await seedAndSignIn(page, context);
   await openDiscussion(page, notebookName);
-  await page
-    .locator("header[data-switch-ms]")
-    .getByRole("button", { name: "Settings" })
-    .click();
+  await (await topBarControl(page, "Settings")).click();
   const dialogTitle = page.getByRole("heading", { name: "Notebook settings" });
   await expect(dialogTitle).toBeVisible();
 

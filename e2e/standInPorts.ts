@@ -38,6 +38,7 @@ const STAND_INS = [
   "ipad-run-key-recovery anthropic",
   "ipad-run-key-recovery openai",
   "account-api-keys",
+  "context-view",
 ] as const;
 
 export type StandInName = (typeof STAND_INS)[number];

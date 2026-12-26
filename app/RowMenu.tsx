@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { MenuIcon, type MenuIconName } from "./MenuIcons";
 
 // Task 54. The per-row "⋮" actions menu in the Explorer tree.
 //
@@ -24,6 +26,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 // click and focus return covers what this actually is (three buttons),
 // and hand-rolling arrow-key focus management is how half-broken
 // keyboard traps get shipped.
+//
+// Task U31c (design article "pact-web redesign", 2.1-D1): the menu looks
+// like the Mac's own -- rounded corners, a soft shadow, a small icon
+// before each item, a thin line above a destructive item, which is red
+// (globals.css, "Menus"). The keyboard: Tab through the items, Enter or
+// Space to choose, Escape to close (Explorer.tsx keeps the tree's own
+// Enter and Space for its rows, so they reach the menu). The Top bar's
+// More menu uses the same component with its own trigger.
 
 export interface RowMenuItem {
   label: string;
@@ -31,6 +41,9 @@ export interface RowMenuItem {
   // Destructive items are marked rather than just coloured, so the
   // distinction survives for anyone who can't see the colour.
   destructive?: boolean;
+  // Task U31c: the small icon before the label.
+  icon?: MenuIconName;
+  disabled?: boolean;
 }
 
 export function RowMenu({
@@ -39,9 +52,12 @@ export function RowMenu({
   // make them indistinguishable to assistive tech and to tests.
   label,
   items,
+  trigger,
 }: {
   label: string;
   items: RowMenuItem[];
+  // Task U31c: a trigger other than the row's "⋮" (the Top bar's More).
+  trigger?: { content: React.ReactNode; className?: string; title?: string };
 }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number }>({
@@ -133,9 +149,11 @@ export function RowMenu({
           event.stopPropagation();
           setOpen((wasOpen) => !wasOpen);
         }}
-        style={{ padding: "2px 6px", lineHeight: 1 }}
+        className={trigger?.className}
+        title={trigger?.title}
+        style={trigger ? undefined : { padding: "2px 6px", lineHeight: 1 }}
       >
-        <span aria-hidden="true">⋮</span>
+        {trigger ? trigger.content : <span aria-hidden="true">⋮</span>}
       </button>
 
       {open && (
@@ -144,42 +162,34 @@ export function RowMenu({
           role="menu"
           aria-label={label}
           onClick={(event) => event.stopPropagation()}
+          className="pact-menu"
           style={{
             position: "fixed",
             top: position.top,
             left: position.left,
-            zIndex: 1100,
-            background: "var(--surface)",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 4,
-            padding: 4,
-            minWidth: 160,
-            display: "flex",
-            flexDirection: "column",
-            gap: 2,
-            boxShadow: "0 2px 8px var(--menu-shadow-color)",
           }}
         >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              onClick={(event) => {
-                event.stopPropagation();
-                setOpen(false);
-                item.onSelect();
-              }}
-              style={{
-                textAlign: "left",
-                border: "none",
-                background: "transparent",
-                borderRadius: 3,
-                color: item.destructive ? "var(--danger)" : "inherit",
-              }}
-            >
-              {item.label}
-            </button>
+          {items.map((item, index) => (
+            <Fragment key={item.label}>
+              {item.destructive && index > 0 && (
+                <div role="separator" className="pact-menu-separator" />
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                className="pact-menu-item"
+                data-destructive={item.destructive ? "true" : undefined}
+                disabled={item.disabled}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setOpen(false);
+                  item.onSelect();
+                }}
+              >
+                {item.icon && <MenuIcon name={item.icon} />}
+                <span>{item.label}</span>
+              </button>
+            </Fragment>
           ))}
         </div>
       )}

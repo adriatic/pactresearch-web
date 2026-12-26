@@ -5,7 +5,8 @@ import { createServerClient } from "@supabase/ssr";
 import { replaceComposerText } from "./composerText";
 
 // Task 71 Stage 2. Choosing which earlier turns and pictures go with one
-// question. The run itself is answered by a stand-in here (page.route), so
+// question. Task U31d: chosen in the View bar's Context list now, which
+// replaced the line under the prompt box (Choose... and Send all turns). The run itself is answered by a stand-in here (page.route), so
 // these tests check what the PAGE asks for; the integration tests
 // (execute-route) check that the server sends exactly that to the model.
 // Runs in chromium and webkit-ipad.
@@ -161,57 +162,60 @@ async function run(page: Page, text: string) {
   ]);
 }
 
-const line = (page: Page) => page.locator("[data-context-summary]");
+const next = (page: Page) => page.locator("[data-context-next]");
+const panelLine = (page: Page) => page.locator("[data-context-line]");
+
+async function openContext(page: Page) {
+  await page.getByRole("tab", { name: "Context" }).click();
+  await expect(page.locator("[data-context-panel]")).toBeVisible();
+}
 
 test.setTimeout(60_000);
 
-test("with pictures, the line shows what goes with the question, and nothing is chosen until asked", async ({
+test("with pictures, the Context line shows what goes with the question, and nothing is chosen until asked", async ({
   page,
   context,
 }) => {
   await seed(page, context, true);
-  await expect(line(page)).toHaveText(
-    /^With this question: 3 earlier turns · 3 pictures · size: Small \(about [\d,]+\)$/,
+  await expect(next(page)).toHaveText("Next Run sends all 3 earlier answers");
+  await openContext(page);
+  await expect(panelLine(page)).toHaveText(
+    /^Next Run sends all 3 earlier answers · 3 pictures · size: Small \(about [\d,]+\)$/,
   );
   const bodies = await captureRuns(page);
   await run(page, "What do the pictures show?");
   expect(bodies[0].context).toBeUndefined();
 });
 
-test("Choose…: leaving one turn's pictures out is what the run asks for, and it resets afterwards", async ({
+test("Context list: leaving one turn's pictures out is what the run asks for, and it resets afterwards", async ({
   page,
   context,
 }) => {
   const { ids } = await seed(page, context, true);
-  await page.getByRole("button", { name: "Choose…" }).click();
-  const dialog = page.getByRole("dialog", {
-    name: "What to send with this question",
-  });
-  await expect(dialog).toBeVisible();
-  // Newest first.
-  await expect(dialog.locator("[data-context-turn]").first()).toHaveAttribute(
-    "data-context-turn",
-    "3",
-  );
-  await dialog
+  await openContext(page);
+  // Oldest first.
+  const rows = page.locator("[data-context-turn]");
+  await expect(rows.first()).toHaveAttribute("data-context-turn", "1");
+  await expect(rows.first()).toContainText("Question 1");
+  await page
     .locator('[data-context-turn="2"]')
     .getByLabel("send its picture")
     .click();
-  await expect(dialog.locator("[data-context-dialog-summary]")).toContainText(
-    "3 earlier turns · 2 of 3 pictures",
+  await expect(panelLine(page)).toContainText(
+    "all 3 earlier answers · 2 of 3 pictures",
   );
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(line(page)).toHaveText(
-    /^Your choice\. With this question: 3 earlier turns · 2 of 3 pictures/,
+  await expect(next(page)).toHaveText(
+    "Your choice. Next Run sends all 3 earlier answers",
   );
 
   const bodies = await captureRuns(page);
   await run(page, "Compare them.");
   expect(bodies[0].context).toEqual({ turnIds: ids, picturesOff: [ids[1]] });
   // One question only: back to everything.
-  await expect(line(page)).toHaveText(
-    /^With this question: 3 earlier turns · 3 pictures/,
+  await expect(panelLine(page)).toContainText(
+    "all 3 earlier answers · 3 pictures",
   );
+  await expect(next(page)).toHaveText("Next Run sends all 3 earlier answers");
 });
 
 test("Ask about this answer only sends just that turn", async ({
@@ -225,47 +229,46 @@ test("Ask about this answer only sends just that turn", async ({
   await expect(askButtons).toHaveCount(3);
   // The first answer's button.
   await askButtons.first().click();
-  await expect(line(page)).toHaveText(
-    /^Your choice\. With this question: 1 of 3 earlier turns · 1 of 3 pictures/,
+  await expect(next(page)).toHaveText(
+    "Your choice. Next Run sends 1 of 3 earlier answers",
+  );
+  await openContext(page);
+  await expect(panelLine(page)).toContainText(
+    "1 of 3 earlier answers · 1 of 3 pictures",
   );
   const bodies = await captureRuns(page);
   await run(page, "Tell me more about this one.");
   expect(bodies[0].context).toEqual({ turnIds: [ids[0]] });
 });
 
-test("the quick buttons, and Send all turns", async ({ page, context }) => {
+test("Untick all and Tick all", async ({ page, context }) => {
   await seed(page, context, true);
-  await page.getByRole("button", { name: "Choose…" }).click();
-  const dialog = page.getByRole("dialog", {
-    name: "What to send with this question",
-  });
-  const summary = dialog.locator("[data-context-dialog-summary]");
-  await dialog.getByRole("button", { name: "No earlier turns" }).click();
-  await expect(summary).toContainText("no earlier turns · 0 of 3 pictures");
-  await dialog.getByRole("button", { name: "Only the last turn" }).click();
-  await expect(summary).toContainText("1 of 3 earlier turns · 1 of 3 pictures");
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("button", { name: "Send all turns" }).click();
-  await expect(line(page)).toHaveText(
-    /^With this question: 3 earlier turns · 3 pictures/,
+  await openContext(page);
+  await page.getByRole("button", { name: "Untick all" }).click();
+  await expect(panelLine(page)).toContainText(
+    "none of 3 earlier answers · 0 of 3 pictures",
   );
+  await page
+    .locator('[data-context-turn="3"]')
+    .getByRole("checkbox")
+    .first()
+    .check();
+  await expect(panelLine(page)).toContainText(
+    "1 of 3 earlier answers · 1 of 3 pictures",
+  );
+  await page.getByRole("button", { name: "Tick all", exact: true }).click();
+  await expect(panelLine(page)).toContainText(
+    "all 3 earlier answers · 3 pictures",
+  );
+  await expect(next(page)).toHaveText("Next Run sends all 3 earlier answers");
 });
 
-test("a short discussion without pictures shows no line, and runs exactly as before", async ({
+test("a short discussion without pictures runs exactly as before", async ({
   page,
   context,
 }) => {
-  // Give the hint time to arrive if it were going to. Task U23b: waiting
-  // starts before seed(), because the user's only discussion opens by
-  // itself on page load, so the hint can be asked for -- and answered --
-  // while seed() is still waiting for "Answer 3". A wait started after
-  // seed() then never saw it (60 s timeout in WebKit on GitHub's runner).
-  const hintArrived = page.waitForResponse((r) =>
-    r.url().includes("/api/history-plan"),
-  );
   await seed(page, context, false);
-  await hintArrived;
-  await expect(page.locator("[data-context-line]")).toHaveCount(0);
+  await expect(next(page)).toHaveText("Next Run sends all 3 earlier answers");
   const bodies = await captureRuns(page);
   await run(page, "And then?");
   expect(bodies[0].context).toBeUndefined();
@@ -275,23 +278,28 @@ test("a short discussion without pictures shows no line, and runs exactly as bef
   ).toHaveCount(3);
 });
 
-test("the choice window is easy to tap: every row at least 44 points tall", async ({
+test("on the iPad the Context list is easy to tap: every row at least 44 points tall", async ({
   page,
   context,
 }) => {
+  test.skip(
+    test.info().project.name !== "webkit-ipad",
+    "touch sizes are for the iPad",
+  );
   await seed(page, context, true);
-  await page.getByRole("button", { name: "Choose…" }).click();
-  const dialog = page.getByRole("dialog", {
-    name: "What to send with this question",
-  });
-  const labels = dialog.locator("label");
+  await openContext(page);
+  const labels = page.locator("[data-context-panel] label");
   await expect(labels).toHaveCount(6);
   for (let i = 0; i < 6; i++) {
     const box = (await labels.nth(i).boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
-  for (const name of ["Cancel", "Done", "All turns"]) {
-    const box = (await dialog.getByRole("button", { name }).boundingBox())!;
+  for (const name of ["Tick all", "Untick all", "Ask the LLM"]) {
+    const box = (await page
+      .getByRole("button", { name, exact: true })
+      .boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
+  const tab = (await page.getByRole("tab", { name: "Context" }).boundingBox())!;
+  expect(tab.height).toBeGreaterThanOrEqual(44);
 });

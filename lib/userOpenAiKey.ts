@@ -58,8 +58,8 @@ export const OPENAI_RATE_LIMITED_CODE = "openai_rate_limited";
 // sent with it was refused.
 export const OPENAI_ATTACHMENT_REFUSED_MESSAGE =
   "ChatGPT could not accept a picture sent with this question. Remove it " +
-  "from the prompt, or leave earlier pictures out with Choose… under the " +
-  "prompt box, then run again.";
+  "from the prompt, or leave earlier pictures out in the Context tab " +
+  "under the prompt box, then run again.";
 export const OPENAI_ATTACHMENT_REFUSED_CODE = "openai_attachment_refused";
 
 export async function resolveUserOpenAiKey(

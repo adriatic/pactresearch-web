@@ -253,7 +253,7 @@ test("Continue and Ask about this answer only work as before while the error sho
   await prompt(page).fill("still here");
   await askButtons(page).last().click();
   await expect(prompt(page)).toHaveText("");
-  await expect(page.locator("[data-context-summary]")).toContainText(
+  await expect(page.locator("[data-context-next]")).toContainText(
     "Your choice.",
   );
   await expectInView(page, runBar(page), "the error after Ask about");

@@ -113,7 +113,10 @@ test("at 1180x682 a short prompt gets a short box, and a finger drag on the hand
   expect(responseHeight / splitHeight).toBeGreaterThan(0.75);
   // The response really is longer than its panel: it scrolls there.
   const transcriptScroll = await responseArea.evaluate((el) => {
-    const scroller = el.firstElementChild as HTMLElement;
+    // Task U31d: the View bar comes first in the response area now.
+    const scroller = el.querySelector(
+      "[data-transcript-scroll]",
+    ) as HTMLElement;
     return { scroll: scroller.scrollHeight, client: scroller.clientHeight };
   });
   expect(transcriptScroll.scroll).toBeGreaterThan(transcriptScroll.client);

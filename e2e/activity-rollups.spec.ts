@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction } from "./rowMenuActions";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task 55c. The rollups from 55a/55b, finally on screen.
 //
@@ -147,6 +148,8 @@ async function openDiscussion(
   notebookName: string,
   discussionName: string,
 ) {
+  // Task U31a: the Explorer shows only the current notebook.
+  await chooseNotebookInBar(page, notebookName);
   const notebookRow = page.getByRole("treeitem", {
     name: notebookName,
     exact: true,
@@ -183,10 +186,12 @@ test("the Explorer shows a measured total for a notebook with runs, and no bare 
 
   // The rows are still findable by name alone -- the rollup is
   // aria-hidden precisely so it does not join the accessible name.
+  // Task U31a: one notebook at a time in the Explorer, chosen in the bar.
+  await chooseNotebookInBar(page, withData);
   await expect(measuredRow).toBeVisible({ timeout: 15_000 });
-  await expect(unrunRow).toBeVisible();
-
   await expect(measuredRow).toContainText("2m 14s", { timeout: 15_000 });
+  await chooseNotebookInBar(page, withoutData);
+  await expect(unrunRow).toBeVisible();
   await expect(unrunRow).toContainText("No runs yet", { timeout: 15_000 });
 
   // The rule this task exists for.
@@ -459,8 +464,11 @@ test("renaming a notebook does not change its rollup, with runs or without", asy
 
   const measured = page.getByRole("treeitem", { name: withData, exact: true });
   const unrun = page.getByRole("treeitem", { name: withoutData, exact: true });
-  await expect(measured).toContainText("2m 14s", { timeout: 15_000 });
+  // Task U31a: one notebook at a time in the Explorer, chosen in the bar.
+  await chooseNotebookInBar(page, withoutData);
   await expect(unrun).toContainText("No runs yet", { timeout: 15_000 });
+  await chooseNotebookInBar(page, withData);
+  await expect(measured).toContainText("2m 14s", { timeout: 15_000 });
 
   // Rename the one WITH runs. It must keep its total.
   const renamed = `${withData} renamed`;
@@ -490,6 +498,7 @@ test("renaming a notebook does not change its rollup, with runs or without", asy
   // And an empty notebook renamed still reads as empty -- no
   // overcorrection into always claiming runs.
   const emptyRenamed = `${withoutData} renamed`;
+  await chooseNotebookInBar(page, withoutData);
   await chooseRowAction(unrun, withoutData, "Rename");
   await dialog.getByLabel("Name:").fill(emptyRenamed);
   await dialog.getByRole("button", { name: "Rename" }).click();

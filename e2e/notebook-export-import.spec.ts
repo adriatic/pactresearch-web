@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction, confirmDeleteDialog } from "./rowMenuActions";
+import { barEntries, chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Verifies the real UI round trip: export a notebook to a real downloaded
 // .pact file, feed that exact file back into the Import flow, and confirm
@@ -135,9 +136,13 @@ test("exporting a notebook and importing it back creates a second, content-ident
 
   // Task 70. The file names the build that wrote it, in the very words
   // of the build badge on the page at the same moment.
+  // Task U31b, 1.2-D1: on the main screen the version is in About.
+  await page.getByRole("button", { name: "About", exact: true }).click();
+  const about = page.getByRole("dialog", { name: "About pact-web" });
   const badgeText = (
-    await page.locator("[data-build-label]").textContent()
+    await about.locator("[data-build-label]").textContent()
   )?.trim();
+  await about.getByRole("button", { name: "Close" }).click();
   const exported = JSON.parse(readFileSync(downloadedPath!, "utf-8"));
   expect(exported.exportedFrom.build).toBe(badgeText);
   expect(exported.exportedFrom.app).toBe("pact-web");
@@ -159,21 +164,20 @@ test("exporting a notebook and importing it back creates a second, content-ident
   // three sequential inserts (notebook, discussions, cells) and then the
   // Explorer's own refetch -- genuinely more work, so it's more sensitive
   // to system load than most assertions in this suite.
-  await expect(notebookRows).toHaveCount(2, { timeout: 15_000 });
-  await expect(
-    page.getByRole("treeitem", { name: `${notebookName} 1` }),
-  ).toHaveCount(1);
+  //
+  // Task U31a: the Explorer shows only the current notebook, so the two
+  // are counted in the Notebook bar, which lists every notebook.
+  await expect(barEntries(page, notebookName)).toHaveCount(2, {
+    timeout: 15_000,
+  });
+  await expect(barEntries(page, `${notebookName} 1`, true)).toHaveCount(1);
 
-  // Expanding the newly-imported one shows its discussion, carried over
-  // correctly, not just an empty shell. GET /api/notebooks orders newest
-  // first, so the just-imported notebook is the first of the two rows,
-  // not the last. Clicking the heading specifically (not the row's
-  // bounding-box center) avoids any risk of landing on the Export/Delete
-  // buttons that share the row.
-  await notebookRows.first().locator("h3").click();
+  // Choosing the newly-imported one shows its discussion, carried over
+  // correctly, not just an empty shell.
+  await chooseNotebookInBar(page, `${notebookName} 1`);
   await expect(
     page.getByRole("treeitem", { name: discussionName }),
-  ).toHaveCount(2, { timeout: 15_000 });
+  ).toHaveCount(1, { timeout: 15_000 });
 });
 
 // Item 7's auto-rename: importing the same .pact file repeatedly must
@@ -257,22 +261,24 @@ test("importing the same .pact file twice auto-renames each collision instead of
   const fileInput = page.locator('input[type="file"][accept=".pact"]');
 
   // First import collides with the original -> "<name> 1".
+  // Task U31a: counted in the Notebook bar, which lists every notebook
+  // (the Explorer shows only the current one).
   await fileInput.setInputFiles(downloadedPath!);
-  await expect(
-    page.getByRole("treeitem", { name: `${notebookName} 1` }),
-  ).toHaveCount(1, { timeout: 15_000 });
+  await expect(barEntries(page, `${notebookName} 1`, true)).toHaveCount(1, {
+    timeout: 15_000,
+  });
 
   // Second import of the exact same file collides with both -> "<name> 2",
   // not a second "<name> 1" and not another bare "<name>".
   await fileInput.setInputFiles(downloadedPath!);
-  await expect(
-    page.getByRole("treeitem", { name: `${notebookName} 2` }),
-  ).toHaveCount(1, { timeout: 15_000 });
+  await expect(barEntries(page, `${notebookName} 2`, true)).toHaveCount(1, {
+    timeout: 15_000,
+  });
 
-  // Three rows total, each a distinct name -- no duplicates anywhere.
-  const allRows = page.getByRole("treeitem", { name: notebookName });
+  // Three entries total, each a distinct name -- no duplicates anywhere.
+  const allRows = barEntries(page, notebookName);
   await expect(allRows).toHaveCount(3);
-  const names = await allRows.locator("h3").allInnerTexts();
+  const names = await allRows.locator(".notebook-bar-name").allInnerTexts();
   expect(new Set(names).size).toBe(3);
   expect([...names].sort()).toEqual(
     [notebookName, `${notebookName} 1`, `${notebookName} 2`].sort(),
@@ -425,7 +431,10 @@ test("after export, delete, and re-import, each discussion's composer shows its 
   // 4. Each imported discussion's composer must show its own last-run
   // prompt -- the actual bug -- not just its History section (already
   // working before this fix).
-  await notebookRow.locator("h3").click();
+  //
+  // Task U31a: the re-imported notebook is the only one, so it is the
+  // current notebook and opens expanded; a click would collapse it.
+  await expect(notebookRow).toHaveAttribute("aria-expanded", "true");
   const importedD1 = page.getByRole("treeitem", { name: d1Name });
   const importedD2 = page.getByRole("treeitem", { name: d2Name });
   await expect(importedD1).toHaveCount(1, { timeout: 15_000 });
@@ -563,6 +572,11 @@ test("the exported file carries a notebook-level totalTimeMs, and it survives a 
     name: `${notebookName} 1`,
     exact: true,
   });
+  // Task U31a: the copy is reached through the Notebook bar.
+  await expect(barEntries(page, `${notebookName} 1`, true)).toHaveCount(1, {
+    timeout: 15_000,
+  });
+  await chooseNotebookInBar(page, `${notebookName} 1`);
   await expect(importedRow).toBeVisible({ timeout: 15_000 });
 
   const [reDownload] = await Promise.all([
@@ -742,9 +756,13 @@ test("an import that fails partway leaves no notebook behind", async ({
   });
 
   // The failure is reported...
-  await expect(page.locator("header")).toContainText(/error|wrong|failed/i, {
-    timeout: 15_000,
-  });
+  // Task U31c: import messages sit in a strip under the Top bar.
+  await expect(page.locator("[data-top-bar-notices]")).toContainText(
+    /error|wrong|failed/i,
+    {
+      timeout: 15_000,
+    },
+  );
   // ...and nothing it wrote along the way survives.
   const { count: notebooks } = await admin
     .from("notebooks")

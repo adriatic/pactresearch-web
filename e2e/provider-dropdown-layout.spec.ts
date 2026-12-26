@@ -59,22 +59,35 @@ for (const width of [1512, 1280, 1100, 1024, 900, 800]) {
   }) => {
     await page.setViewportSize({ width, height: 800 });
     const header = page.locator("header");
+    // Task U31c: the Top bar re-measures after a resize (lib/topBar.ts);
+    // wait until its controls fit.
+    await expect
+      .poll(() => header.evaluate((h) => h.scrollWidth <= h.clientWidth))
+      .toBe(true);
     const model = header.getByRole("button", { name: "Model" });
     const dropdown = header.getByRole("combobox", { name: "Provider" });
     await expect(dropdown).toBeVisible();
-    await expect(header.getByText("Provider:")).toBeVisible();
-    await expect(dropdown.locator("option:checked")).toHaveText(
-      "Claude · claude-sonnet-5",
-    );
+    // Task U31c (4-D2): no "Provider:" label, and only the provider.
+    await expect(header.getByText("Provider:")).toHaveCount(0);
+    await expect(dropdown.locator("option:checked")).toHaveText("Claude");
 
+    // Task U31d: and until Model and the dropdown sit one gap apart. In
+    // WebKit the boxes could be read while the bar was still re-laying
+    // out after the resize (a gap of 218 px once in U31d's local run,
+    // then 0 failures in 6 on the next run).
+    const gap = async () => {
+      const mb = (await model.boundingBox())!;
+      const db = (await dropdown.boundingBox())!;
+      return db.x - (mb.x + mb.width);
+    };
+    await expect.poll(gap).toBeLessThan(10);
     const m = (await model.boundingBox())!;
     const d = (await dropdown.boundingBox())!;
     // Same line: their vertical middles agree.
     expect(Math.abs(m.y + m.height / 2 - (d.y + d.height / 2))).toBeLessThan(8);
-    // Right after Model: to its right, with only the "Provider:" label
-    // between them.
+    // Right after Model: to its right, one gap between them.
     expect(d.x).toBeGreaterThan(m.x + m.width);
-    expect(d.x - (m.x + m.width)).toBeLessThan(110);
+    expect(d.x - (m.x + m.width)).toBeLessThan(10);
     // And wholly inside the window.
     expect(d.x + d.width).toBeLessThanOrEqual(width);
   });
