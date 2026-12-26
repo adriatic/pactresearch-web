@@ -21,7 +21,8 @@ import type { PlanSummary } from "./contextSummary";
 // Task U31e (11-D6 to 11-D12): Context is the only tab (11-D8); "check"
 // and "uncheck" replace "tick" (11-D7); a line's text, not its check box,
 // shows that answer at the top of the Transcript, and the Up and Down
-// arrows step through the lines (11-D11); while a Run is going the whole
+// arrows step through the lines, Home and End go to the first and the
+// newest (11-D11, U31e-D5); while a Run is going the whole
 // bar is greyed and inert (11-D6). There is no Run button here (11-D12).
 
 export interface ContextTurn {
@@ -92,6 +93,7 @@ export function ViewBar({
   onAdvice,
   onOpenKeys,
   runDisabled,
+  shownId,
   onShowTurn,
 }: {
   open: boolean;
@@ -109,19 +111,20 @@ export function ViewBar({
   onOpenKeys: () => void;
   // A Run is in flight: the whole bar is greyed and inert until it ends.
   runDisabled: boolean;
-  // Scroll the Transcript so this answer's prompt is at the top.
+  // The line whose answer the Transcript last showed (11-D11): a click
+  // here, or the newest answer after a Run (U31e-D1, Workspace).
+  shownId: string | null;
+  // Scroll the Transcript so this answer's prompt is at the top, and mark
+  // its line as the one shown.
   onShowTurn: (turnId: string) => void;
 }) {
   const contextTab = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<AdviceError | null>(null);
-  // The line whose answer was last shown in the Transcript (11-D11).
-  const [shownId, setShownId] = useState<string | null>(null);
   const [errorFor, setErrorFor] = useState(discussionId);
   if (errorFor !== discussionId) {
     setErrorFor(discussionId);
     setError(null);
-    setShownId(null);
   }
   const showButtons = useRef(new Map<string, HTMLButtonElement>());
 
@@ -207,14 +210,21 @@ export function ViewBar({
   }
 
   function show(turnId: string) {
-    setShownId(turnId);
     onShowTurn(turnId);
   }
 
-  // Up and Down move to the previous or next line and show its answer.
+  // Up and Down move to the previous or next line and show its answer;
+  // Home and End to the first and the newest (U31e-D5).
+  const STEP: Record<string, (index: number) => number> = {
+    ArrowDown: (i) => i + 1,
+    ArrowUp: (i) => i - 1,
+    Home: () => 0,
+    End: () => turns.length - 1,
+  };
   function onRowKeyDown(event: KeyboardEvent<HTMLLIElement>, index: number) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const next = index + (event.key === "ArrowDown" ? 1 : -1);
+    const step = STEP[event.key];
+    if (!step) return;
+    const next = step(index);
     event.preventDefault();
     if (next < 0 || next >= turns.length) return;
     const id = turns[next].id;

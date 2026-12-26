@@ -465,6 +465,25 @@ export function Workspace({
   // prompt at the top of the Transcript. The newest answer may be too
   // short to reach the top; then the Transcript scrolls as far as it can.
   const transcriptBox = useRef<HTMLDivElement>(null);
+  // The Context line whose answer the Transcript last showed: a click on
+  // a line, or (task U31f, U31e-D1) the newest answer after a Run, whether
+  // the Context view is open or closed.
+  const [shownTurnId, setShownTurnId] = useState<string | null>(null);
+  // Asks the layout effect below to scroll; a new object each time, so the
+  // same answer can be shown twice in a row.
+  const [scrollRequest, setScrollRequest] = useState<{ id: string } | null>(
+    null,
+  );
+  // Set when a Run succeeds: show the newest answer once it is in the
+  // history, if it is a new one (a failed Run never sets this).
+  const [showNewest, setShowNewest] = useState<{
+    discussionId: string;
+    before: string | null;
+  } | null>(null);
+  function showTurn(turnId: string) {
+    setShownTurnId(turnId);
+    setScrollRequest({ id: turnId });
+  }
   function showTurnInTranscript(turnId: string) {
     const box = transcriptBox.current;
     const scroller = box?.querySelector<HTMLElement>(
@@ -485,6 +504,8 @@ export function Workspace({
     setFollowUpHint(null);
     setContextChoice(undefined);
     setContextAdvice(null);
+    setShownTurnId(null);
+    setShowNewest(null);
   }
 
   // Task 49. Clear the composer and point it at this response's own
@@ -521,10 +542,14 @@ export function Workspace({
   }
 
   function runWithChoice() {
+    const discussionId = activeDiscussionId;
+    const before = completedTurns.at(-1)?.id ?? null;
+    setShowNewest(null);
     void execution.run(contextChoice).then((succeeded) => {
       if (succeeded) {
         setContextChoice(undefined);
         setContextAdvice(null);
+        if (discussionId) setShowNewest({ discussionId, before });
       }
     });
   }
@@ -549,6 +574,23 @@ export function Workspace({
   const completedTurns = execution.history.filter(
     (e) => (e.prompt_text ?? "").trim() && (e.response ?? "").trim(),
   );
+  // Task U31f (U31e-D1): once the Run's answer is in the history, show it
+  // at the top of the Transcript and mark its line. Derived during render
+  // (not in an effect) as React asks; the scroll itself is the layout
+  // effect below, after the new answer is in the page.
+  const newestTurn = completedTurns.at(-1);
+  if (
+    showNewest &&
+    showNewest.discussionId === activeDiscussionId &&
+    newestTurn &&
+    newestTurn.id !== showNewest.before
+  ) {
+    setShowNewest(null);
+    showTurn(newestTurn.id);
+  }
+  useLayoutEffect(() => {
+    if (scrollRequest) showTurnInTranscript(scrollRequest.id);
+  }, [scrollRequest]);
   // Task 81 Stage 2: Claude or ChatGPT, and the tier.
   const llm = useLlmChoice();
 
@@ -993,7 +1035,8 @@ export function Workspace({
                       onAdvice={setContextAdvice}
                       onOpenKeys={openAccountKeys}
                       runDisabled={execution.loading}
-                      onShowTurn={showTurnInTranscript}
+                      shownId={shownTurnId}
+                      onShowTurn={showTurn}
                     />
                     <div ref={transcriptBox} style={{ flex: 1, minHeight: 0 }}>
                       <TouchScroll>

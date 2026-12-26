@@ -23,7 +23,13 @@ import { ADVICE_INSTRUCTION } from "@/lib/contextAdvice";
 //
 // The stand-in answers a Run with the code words it was sent, so the test
 // sees what the model saw; it answers Ask the LLM with `adviceReply`.
-// U31E_SHOTS names a folder for the report's screenshots.
+// U31E_SHOTS (P5) and U31F_SHOTS (P6) name folders for the report's
+// screenshots.
+//
+// Task U31f (prototype P6): after a finished Run the newest answer is
+// shown at the top of the Transcript and its line marked, with the
+// Context view open or closed (U31e-D1); a failed Run moves nothing; Home
+// and End go to the first and the newest line (U31e-D5).
 //
 // Task U31e (prototype P5, 11-D6 to 11-D12): check and uncheck, only the
 // Context tab, a line per finished Run with a scroll bar, alternating
@@ -118,7 +124,30 @@ test.beforeAll(async ({}, workerInfo) => {
         runs.push(body.messages);
         const lastUser = JSON.stringify(body.messages.slice(0, -1));
         reply = `I can see: ${CODES.filter((c) => lastUser.includes(`CODE ${c}`)).join(", ")}`;
-        if (JSON.stringify(body.messages.at(-1)).includes("HOLD")) {
+        const asked = JSON.stringify(body.messages.at(-1));
+        // LONG: an answer taller than the Transcript, so it can reach the
+        // top. FAIL: the model refuses the request, so the Run fails.
+        if (asked.includes("LONG")) {
+          reply +=
+            "\n\n" +
+            Array.from({ length: 14 }, () =>
+              "A long paragraph of the newest answer. ".repeat(6),
+            ).join("\n\n");
+        }
+        if (asked.includes("FAIL")) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message: "e2e: this Run fails",
+              },
+            }),
+          );
+          return;
+        }
+        if (asked.includes("HOLD")) {
           heldArrived?.();
           void held.then(() => {
             res.writeHead(200, { "content-type": "text/event-stream" });
@@ -624,6 +653,155 @@ test("11-D6: while a Run is going the whole View bar is greyed and does not reac
   await showButton(page, 2).click();
   await expect(row(page, 2)).toHaveAttribute("data-shown", "true");
 });
+
+// --- Task U31f (prototype P6) ---------------------------------------
+
+async function transcriptScroll(page: Page) {
+  return page
+    .locator("[data-transcript-entry]")
+    .first()
+    .evaluate((el) => {
+      const s = el.closest("[data-transcript-scroll]")!;
+      return {
+        top: s.scrollTop,
+        atEnd: Math.abs(s.scrollTop + s.clientHeight - s.scrollHeight) <= 2,
+      };
+    });
+}
+
+test("U31e-D1: with the Context view open, a finished Run shows the newest answer at the top and marks its line", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 8 });
+  await openContext(page);
+  await showButton(page, 2).click();
+  await run(page, "CODE EMBER LONG the newest question");
+  await expect(page.getByText(/^A long paragraph/).first()).toBeAttached({
+    timeout: 20_000,
+  });
+  await expect(row(page, 9)).toHaveAttribute("data-shown", "true");
+  await expect(row(page, 2)).not.toHaveAttribute("data-shown", "true");
+  await expect
+    .poll(async () => Math.abs(await entryOffset(page, 9)))
+    .toBeLessThanOrEqual(2);
+  await expect(
+    page.getByText("Prompt: CODE EMBER LONG the newest question", {
+      exact: true,
+    }),
+  ).toBeInViewport();
+});
+
+test("U31e-D1: with the Context view closed, a short newest answer is shown as far as it goes, and its line is marked", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 8 });
+  await expect(panel(page)).toHaveCount(0);
+  expect((await transcriptScroll(page)).top).toBe(0);
+  await run(page, "CODE EMBER a short one");
+  await expect(page.getByText(/^I can see:/)).toBeAttached({ timeout: 20_000 });
+  // Too short to reach the top (U31e-D2): the Transcript is at its end.
+  await expect
+    .poll(async () => (await transcriptScroll(page)).atEnd)
+    .toBe(true);
+  await expect(
+    page.getByText("Prompt: CODE EMBER a short one", { exact: true }),
+  ).toBeInViewport();
+  await openContext(page);
+  await expect(row(page, 9)).toHaveAttribute("data-shown", "true");
+  await expect(panel(page).locator('[data-shown="true"]')).toHaveCount(1);
+});
+
+test("U31e-D1: a failed Run moves nothing", async ({ page, context }) => {
+  await seed(page, context, { many: 8 });
+  await openContext(page);
+  await showButton(page, 3).click();
+  expect(Math.abs(await entryOffset(page, 3))).toBeLessThanOrEqual(2);
+  const before = await transcriptScroll(page);
+
+  await replaceComposerText(page.getByLabel("Prompt"), "FAIL this Run");
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/execute"), {
+      timeout: 30_000,
+    }),
+    page.getByRole("button", { name: "Run", exact: true }).click(),
+  ]);
+  expect(response.ok()).toBe(false);
+  await expect(page.locator("[data-view-bar-region]")).not.toHaveAttribute(
+    "data-run-locked",
+    "true",
+  );
+  await expect(panel(page).locator("[data-context-turn]")).toHaveCount(8);
+  await expect(row(page, 3)).toHaveAttribute("data-shown", "true");
+  expect((await transcriptScroll(page)).top).toBe(before.top);
+  expect(Math.abs(await entryOffset(page, 3))).toBeLessThanOrEqual(2);
+});
+
+test("U31e-D5: Home and End go to the first and the newest line, from a line or a check box", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 8 });
+  await openContext(page);
+  await showButton(page, 3).click();
+  await page.keyboard.press("End");
+  await expect(showButton(page, 8)).toBeFocused();
+  await expect(row(page, 8)).toHaveAttribute("data-shown", "true");
+  expect(Math.abs(await entryOffset(page, 8))).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Home");
+  await expect(showButton(page, 1)).toBeFocused();
+  await expect(row(page, 1)).toHaveAttribute("data-shown", "true");
+  expect(Math.abs(await entryOffset(page, 1))).toBeLessThanOrEqual(2);
+
+  await checkBox(page, 4).focus();
+  await page.keyboard.press("End");
+  await expect(showButton(page, 8)).toBeFocused();
+  await expect(row(page, 8)).toHaveAttribute("data-shown", "true");
+  await checkBox(page, 5).focus();
+  await page.keyboard.press("Home");
+  await expect(showButton(page, 1)).toBeFocused();
+  await expect(row(page, 1)).toHaveAttribute("data-shown", "true");
+  for (let i = 1; i <= 8; i++) await expect(checkBox(page, i)).toBeChecked();
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: right after a Run, the newest answer at the top and its line marked (screenshot)`, async ({
+    page,
+    context,
+  }) => {
+    test.skip(
+      test.info().project.name !== "chromium",
+      "screenshots and the sweep at 1280 px",
+    );
+    await page.emulateMedia({ colorScheme: scheme });
+    await seed(page, context, { many: 4 });
+    await expectPageTheme(page, scheme);
+    await openContext(page);
+    await run(page, "CODE EMBER LONG What else should I know?");
+    await expect(row(page, 5)).toHaveAttribute("data-shown", "true", {
+      timeout: 20_000,
+    });
+    await expect
+      .poll(async () => Math.abs(await entryOffset(page, 5)))
+      .toBeLessThanOrEqual(2);
+    for (const item of await contrastSweep(
+      page.locator("[data-view-bar-region]"),
+    )) {
+      expect(
+        item.ratio,
+        `"${item.text}" ${item.fg} on ${item.bg}`,
+      ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+    }
+    const folder = process.env.U31F_SHOTS;
+    if (folder) {
+      mkdirSync(folder, { recursive: true });
+      await page.screenshot({
+        path: path.join(folder, `p6-after-run-${scheme}.png`),
+      });
+    }
+  });
+}
 
 for (const scheme of ["light", "dark"] as const) {
   test(`${scheme}: alternating lines, the shown line and the LLM's suggestions are readable (screenshots)`, async ({
