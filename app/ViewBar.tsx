@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { countDocImages } from "@/lib/historyBudget";
 import type { ContextChoice } from "@/lib/historyPlan";
 import type { RichContent } from "@/lib/richContent";
@@ -11,13 +11,18 @@ import type { PlanSummary } from "./contextSummary";
 // Task U31d (design part 11, 11-D1 to 11-D3). The View bar: a row of tabs
 // between the Composer and the Transcript, drawn like the tabs of Visual
 // Studio Code's bottom panel, in pact-web's own colours. Its first tab,
-// Context, opens the list of the discussion's earlier answers with a tick
+// Context, opens the list of the discussion's earlier answers with a check
 // box each: what the NEXT Run sends (Workspace resets it after the Run,
 // as Choose... did). The list replaces the line that was under the
 // Composer (Choose... and Send all turns) and uses the same plan
 // (lib/historyPlan.ts, through /api/history-plan), so the list and the
-// Run cannot disagree. The other two tabs are placeholders until their
-// views are designed.
+// Run cannot disagree.
+//
+// Task U31e (11-D6 to 11-D12): Context is the only tab (11-D8); "check"
+// and "uncheck" replace "tick" (11-D7); a line's text, not its check box,
+// shows that answer at the top of the Transcript, and the Up and Down
+// arrows step through the lines (11-D11); while a Run is going the whole
+// bar is greyed and inert (11-D6). There is no Run button here (11-D12).
 
 export interface ContextTurn {
   id: string;
@@ -41,8 +46,6 @@ export interface AdviceError {
   message: string;
   keyProblem: boolean;
 }
-
-export const PLACEHOLDER_TABS = ["View 2", "View 3"] as const;
 
 const KEY_CODE = /^(missing|unreadable)_[a-z]+_key$|_rejected_key$/;
 
@@ -89,6 +92,7 @@ export function ViewBar({
   onAdvice,
   onOpenKeys,
   runDisabled,
+  onShowTurn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -103,17 +107,23 @@ export function ViewBar({
   advice: ContextAdvice | null;
   onAdvice: (advice: ContextAdvice | null) => void;
   onOpenKeys: () => void;
-  // A Run is in flight: the ticks belong to it until it ends.
+  // A Run is in flight: the whole bar is greyed and inert until it ends.
   runDisabled: boolean;
+  // Scroll the Transcript so this answer's prompt is at the top.
+  onShowTurn: (turnId: string) => void;
 }) {
   const contextTab = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<AdviceError | null>(null);
+  // The line whose answer was last shown in the Transcript (11-D11).
+  const [shownId, setShownId] = useState<string | null>(null);
   const [errorFor, setErrorFor] = useState(discussionId);
   if (errorFor !== discussionId) {
     setErrorFor(discussionId);
     setError(null);
+    setShownId(null);
   }
+  const showButtons = useRef(new Map<string, HTMLButtonElement>());
 
   const allIds = turns.map((t) => t.id);
   const ticked = new Set(choice?.turnIds ?? allIds);
@@ -196,6 +206,22 @@ export function ViewBar({
     }
   }
 
+  function show(turnId: string) {
+    setShownId(turnId);
+    onShowTurn(turnId);
+  }
+
+  // Up and Down move to the previous or next line and show its answer.
+  function onRowKeyDown(event: KeyboardEvent<HTMLLIElement>, index: number) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const next = index + (event.key === "ArrowDown" ? 1 : -1);
+    event.preventDefault();
+    if (next < 0 || next >= turns.length) return;
+    const id = turns[next].id;
+    showButtons.current.get(id)?.focus();
+    show(id);
+  }
+
   const promptEmpty = promptText.trim().length === 0;
   const askDisabled =
     asking || runDisabled || promptEmpty || turns.length === 0;
@@ -209,7 +235,13 @@ export function ViewBar({
     advice && advice.discussionId === discussionId ? advice : null;
 
   return (
-    <div data-view-bar-region className="view-region">
+    <div
+      data-view-bar-region
+      className={runDisabled ? "view-region view-region-locked" : "view-region"}
+      data-run-locked={runDisabled ? "true" : undefined}
+      aria-disabled={runDisabled || undefined}
+      inert={runDisabled}
+    >
       <div className="view-bar" data-view-bar>
         <div role="tablist" aria-label="Views" className="view-tabs">
           <button
@@ -222,25 +254,11 @@ export function ViewBar({
             aria-controls="view-panel-context"
             className="view-tab"
             data-view-tab="context"
+            disabled={runDisabled}
             onClick={() => onOpenChange(!open)}
           >
             Context
           </button>
-          {PLACEHOLDER_TABS.map((caption) => (
-            <button
-              key={caption}
-              type="button"
-              role="tab"
-              aria-selected={false}
-              aria-disabled
-              disabled
-              className="view-tab"
-              data-view-tab="placeholder"
-              title="Not designed yet"
-            >
-              {caption}
-            </button>
-          ))}
         </div>
         <span
           className="view-bar-summary"
@@ -283,8 +301,8 @@ export function ViewBar({
                 : ""}
               {plan && plan.leftOutByCap > 0
                 ? plan.leftOutByCap === 1
-                  ? " · the oldest ticked answer is left out to fit the size limit"
-                  : ` · the ${plan.leftOutByCap} oldest ticked answers are left out to fit the size limit`
+                  ? " · the oldest checked answer is left out to fit the size limit"
+                  : ` · the ${plan.leftOutByCap} oldest checked answers are left out to fit the size limit`
                 : ""}
             </p>
             <div className="context-panel-actions">
@@ -293,14 +311,14 @@ export function ViewBar({
                 disabled={runDisabled || turns.length === 0}
                 onClick={() => setChoice(new Set(allIds), new Set())}
               >
-                Tick all
+                Check all
               </button>
               <button
                 type="button"
                 disabled={runDisabled || turns.length === 0}
                 onClick={() => setChoice(new Set(), picturesOff)}
               >
-                Untick all
+                Uncheck all
               </button>
               <button
                 type="button"
@@ -326,13 +344,13 @@ export function ViewBar({
           {shownAdvice && (
             <p className="context-panel-advice" data-advice-line role="status">
               {shownAdvice.suggested === 0
-                ? "The LLM found no earlier answer that matters for this prompt, so none is ticked."
-                : `The LLM suggests ${count(shownAdvice.suggested, "earlier answer", "earlier answers")}, ticked below with its reason.`}{" "}
-              Keep or change the ticks before Run.
+                ? "The LLM found no earlier answer that matters for this prompt, so none is checked."
+                : `The LLM suggests ${count(shownAdvice.suggested, "earlier answer", "earlier answers")}, checked below with its reason.`}{" "}
+              Keep or change the checks before Run.
               {shownAdvice.unknown > 0 &&
                 ` Its reply also named ${count(shownAdvice.unknown, "answer", "answers")} not in the list; ignored.`}
               {shownAdvice.notOffered > 0 &&
-                ` The ${shownAdvice.notOffered} oldest answers were not offered to it and keep their ticks.`}
+                ` The ${shownAdvice.notOffered} oldest answers were not offered to it and keep their checks.`}
             </p>
           )}
           {turns.length === 0 ? (
@@ -347,6 +365,7 @@ export function ViewBar({
                 const why = shownAdvice?.why[turn.id];
                 const cappedOut =
                   on && sentIds !== null && !sentIds.has(turn.id);
+                const shown = shownId === turn.id;
                 return (
                   <li
                     key={turn.id}
@@ -355,30 +374,50 @@ export function ViewBar({
                     data-turn-id={turn.id}
                     data-ticked={on ? "true" : "false"}
                     data-suggested={why !== undefined ? "true" : undefined}
+                    data-shown={shown ? "true" : undefined}
+                    onKeyDown={(event) => onRowKeyDown(event, index)}
                   >
-                    <label className="context-row-main">
+                    <div className="context-row-main">
                       <input
                         type="checkbox"
+                        data-context-check
+                        aria-label={`Send answer ${index + 1} with the next Run`}
+                        title={
+                          on
+                            ? "Checked: goes with the next Run. Uncheck to leave it out."
+                            : "Unchecked: left out of the next Run. Check to send it."
+                        }
                         checked={on}
                         disabled={runDisabled}
                         onChange={() =>
                           setChoice(toggle(ticked, turn.id), picturesOff)
                         }
                       />
-                      <span className="context-row-number">{index + 1}</span>
-                      <span
-                        className="context-row-prompt"
-                        title={turn.prompt_text}
+                      <button
+                        type="button"
+                        className="context-row-show"
+                        data-context-show
+                        aria-current={shown ? "true" : undefined}
+                        title={`Show this answer in the Transcript: ${turn.prompt_text}`}
+                        disabled={runDisabled}
+                        ref={(el) => {
+                          if (el) showButtons.current.set(turn.id, el);
+                          else showButtons.current.delete(turn.id);
+                        }}
+                        onClick={() => show(turn.id)}
                       >
-                        {preview(turn.prompt_text)}
-                      </span>
-                      <time
-                        className="context-row-time"
-                        dateTime={turn.created_at}
-                      >
-                        {shortTime(turn.created_at)}
-                      </time>
-                    </label>
+                        <span className="context-row-number">{index + 1}</span>
+                        <span className="context-row-prompt">
+                          {preview(turn.prompt_text)}
+                        </span>
+                        <time
+                          className="context-row-time"
+                          dateTime={turn.created_at}
+                        >
+                          {shortTime(turn.created_at)}
+                        </time>
+                      </button>
+                    </div>
                     {why !== undefined && (
                       <p className="context-row-why" data-advice-why>
                         <span className="context-row-badge">LLM</span>

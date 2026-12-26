@@ -165,7 +165,8 @@ export function DiscussionContent({
             const simple = simpleTextOf(entry.prompt_content);
             const rich = entry.prompt_content !== null && simple === null;
             return (
-              <div key={entry.id}>
+              // Task U31e (11-D11): the Context view's lines scroll here.
+              <div key={entry.id} data-transcript-entry={entry.id}>
                 {rich ? (
                   <>
                     <p>

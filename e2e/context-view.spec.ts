@@ -23,14 +23,32 @@ import { ADVICE_INSTRUCTION } from "@/lib/contextAdvice";
 //
 // The stand-in answers a Run with the code words it was sent, so the test
 // sees what the model saw; it answers Ask the LLM with `adviceReply`.
-// U31D_SHOTS names a folder for the report's screenshots.
+// U31E_SHOTS names a folder for the report's screenshots.
+//
+// Task U31e (prototype P5, 11-D6 to 11-D12): check and uncheck, only the
+// Context tab, a line per finished Run with a scroll bar, alternating
+// lines, a line's text showing its answer at the top of the Transcript
+// (also with the arrow keys), and the whole bar greyed during a Run. A
+// prompt containing HOLD keeps the stand-in's answer back until the test
+// lets it go, so the Run stays in flight for as long as the test needs.
 
 test.describe.configure({ mode: "serial" });
+// Headless Chromium starts with --hide-scrollbars; P5's Context view must
+// show its scroll bar (11-D9), so this file measures and photographs it
+// with the bar drawn.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 test.setTimeout(90_000);
 
 let MOCK_KEY = "";
 let server: Server;
 let adviceReply = "";
+let release: (() => void) | null = null;
+let held: Promise<void> = Promise.resolve();
+let heldArrived: (() => void) | null = null;
+function holdNextRun(): Promise<void> {
+  held = new Promise<void>((resolve) => (release = resolve));
+  return new Promise<void>((resolve) => (heldArrived = resolve));
+}
 const runs: { role: string; content: unknown }[][] = [];
 const advice: { system: string; text: string }[] = [];
 
@@ -100,6 +118,14 @@ test.beforeAll(async ({}, workerInfo) => {
         runs.push(body.messages);
         const lastUser = JSON.stringify(body.messages.slice(0, -1));
         reply = `I can see: ${CODES.filter((c) => lastUser.includes(`CODE ${c}`)).join(", ")}`;
+        if (JSON.stringify(body.messages.at(-1)).includes("HOLD")) {
+          heldArrived?.();
+          void held.then(() => {
+            res.writeHead(200, { "content-type": "text/event-stream" });
+            res.end(sse(reply));
+          });
+          return;
+        }
       }
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(sse(reply));
@@ -117,20 +143,46 @@ test.afterAll(async () => {
 async function seed(
   page: Page,
   context: import("@playwright/test").BrowserContext,
-  { key = true }: { key?: boolean } = {},
+  {
+    key = true,
+    many = 0,
+    imported = false,
+  }: { key?: boolean; many?: number; imported?: boolean } = {},
 ): Promise<Seeded> {
   const seeded = await seedSignedIn(context, { tag: "context-view" });
-  await seeded.admin.from("responses").insert(
-    PROMPTS.map((prompt, i) => ({
+  // `many` replaces the three prompts with that many, each with a long
+  // answer, so the Transcript and the Context view both need to scroll.
+  const prompts =
+    many > 0
+      ? Array.from({ length: many }, (_, i) => `Question number ${i + 1}`)
+      : PROMPTS;
+  const rows: Record<string, unknown>[] = prompts.map((prompt, i) => ({
+    discussion_id: seeded.discussionId,
+    user_id: seeded.userId,
+    prompt_text: prompt,
+    response:
+      `Answer ${i + 1}. ` +
+      (many > 0
+        ? Array.from({ length: 12 }, () =>
+            "A paragraph of the answer. ".repeat(8),
+          ).join("\n\n")
+        : "Some text. ".repeat(20)),
+    model: "m",
+    resolved_model: "claude-e2e-mock",
+    created_at: new Date(Date.UTC(2026, 11, 25, 9, i)).toISOString(),
+  }));
+  if (imported) {
+    // An imported prompt that was never run: no answer yet.
+    rows.push({
       discussion_id: seeded.discussionId,
       user_id: seeded.userId,
-      prompt_text: prompt,
-      response: `Answer ${i + 1}. ` + "Some text. ".repeat(20),
+      prompt_text: "CODE DELTA Imported, never run",
+      response: null,
       model: "m",
-      resolved_model: "claude-e2e-mock",
-      created_at: new Date(Date.UTC(2026, 11, 25, 9, i)).toISOString(),
-    })),
-  );
+      created_at: new Date(Date.UTC(2026, 11, 25, 9, 30)).toISOString(),
+    });
+  }
+  await seeded.admin.from("responses").insert(rows);
   await page.goto("/");
   await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
   if (key) {
@@ -146,7 +198,9 @@ async function seed(
     await account.getByRole("button", { name: "Close" }).click();
   }
   await openSeededDiscussion(page, seeded);
-  await expect(page.getByText(/^Answer 3\./)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Answer 3\./)).toBeAttached({
+    timeout: 15_000,
+  });
   return seeded;
 }
 
@@ -155,7 +209,8 @@ const panel = (page: Page) => page.locator("[data-context-panel]");
 const next = (page: Page) => page.locator("[data-context-next]");
 const row = (page: Page, n: number) =>
   page.locator(`[data-context-turn="${n}"]`);
-const tick = (page: Page, n: number) => row(page, n).getByRole("checkbox");
+const checkBox = (page: Page, n: number) =>
+  row(page, n).locator("[data-context-check]");
 const askButton = (page: Page) =>
   page.getByRole("button", { name: "Ask the LLM" });
 
@@ -180,15 +235,23 @@ async function box(locator: Locator) {
   return b;
 }
 
-test("the View bar sits between the Composer and the Transcript, with Context and two greyed placeholders", async ({
+test("the View bar sits between the Composer and the Transcript, with only the Context tab and no Run button", async ({
   page,
   context,
 }) => {
   await seed(page, context);
   const tabs = page.getByRole("tablist", { name: "Views" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Context", "View 2", "View 3"]);
-  await expect(tabs.nth(1)).toBeDisabled();
-  await expect(tabs.nth(2)).toBeDisabled();
+  // 11-D8: only Context; the P4 placeholders are gone.
+  await expect(tabs).toHaveText(["Context"]);
+  await expect(page.getByText("View 2", { exact: true })).toHaveCount(0);
+  // 11-D12: Run stays in the Top bar only.
+  await openContext(page);
+  await expect(
+    page
+      .locator("[data-view-bar-region]")
+      .getByRole("button", { name: /run/i }),
+  ).toHaveCount(0);
+  await contextTab(page).click();
 
   const composer = await box(page.locator("[data-composer-area]"));
   const bar = await box(page.locator("[data-view-bar]"));
@@ -217,7 +280,7 @@ test("the View bar sits between the Composer and the Transcript, with Context an
   ).toHaveCount(3);
 });
 
-test("Context list: the ticks and the n-of-m line decide what the Run sends, then all are ticked again", async ({
+test("Context list: the checks and the n-of-m line decide what the Run sends, then all are checked again", async ({
   page,
   context,
 }) => {
@@ -225,14 +288,14 @@ test("Context list: the ticks and the n-of-m line decide what the Run sends, the
   await openContext(page);
   const rows = panel(page).locator("[data-context-turn]");
   await expect(rows).toHaveCount(3);
-  // Oldest first, each by its prompt and time, all ticked.
+  // Oldest first, each by its prompt and time, all checked.
   for (let i = 0; i < 3; i++) {
     await expect(rows.nth(i)).toContainText(PROMPTS[i]);
     await expect(rows.nth(i).locator("time")).not.toBeEmpty();
-    await expect(tick(page, i + 1)).toBeChecked();
+    await expect(checkBox(page, i + 1)).toBeChecked();
   }
 
-  await tick(page, 2).uncheck();
+  await checkBox(page, 2).uncheck();
   await expect(next(page)).toHaveText(
     "Your choice. Next Run sends 2 of 3 earlier answers",
   );
@@ -253,13 +316,13 @@ test("Context list: the ticks and the n-of-m line decide what the Run sends, the
   expect(sent).toContain("CODE CEDAR");
   expect(sent).not.toContain("CODE BIRCH");
 
-  // For that Run only: back to all ticked, now with the new answer.
+  // For that Run only: back to all checked, now with the new answer.
   await expect(next(page)).toHaveText("Next Run sends all 4 earlier answers");
   await expect(rows).toHaveCount(4);
-  for (let i = 1; i <= 4; i++) await expect(tick(page, i)).toBeChecked();
+  for (let i = 1; i <= 4; i++) await expect(checkBox(page, i)).toBeChecked();
 });
 
-test("Ask the LLM: off with an empty Composer; its reply becomes suggested ticks with reasons, which the user can change before Run", async ({
+test("Ask the LLM: off with an empty Composer; its reply becomes suggested checks with reasons, which the user can change before Run", async ({
   page,
   context,
 }) => {
@@ -280,14 +343,14 @@ test("Ask the LLM: off with an empty Composer; its reply becomes suggested ticks
   await askButton(page).click();
   const line = panel(page).locator("[data-advice-line]");
   await expect(line).toContainText(
-    "The LLM suggests 1 earlier answer, ticked below with its reason. Keep or change the ticks before Run.",
+    "The LLM suggests 1 earlier answer, checked below with its reason. Keep or change the checks before Run.",
   );
   await expect(line).toContainText(
     "Its reply also named 1 answer not in the list; ignored.",
   );
-  await expect(tick(page, 1)).toBeChecked();
-  await expect(tick(page, 2)).not.toBeChecked();
-  await expect(tick(page, 3)).not.toBeChecked();
+  await expect(checkBox(page, 1)).toBeChecked();
+  await expect(checkBox(page, 2)).not.toBeChecked();
+  await expect(checkBox(page, 3)).not.toBeChecked();
   await expect(row(page, 1).locator("[data-advice-why]")).toHaveText(
     "LLMSame drug, its function",
   );
@@ -314,19 +377,19 @@ test("Ask the LLM: off with an empty Composer; its reply becomes suggested ticks
   });
 
   // The user keeps the suggestion and adds answer 3.
-  await tick(page, 3).check();
+  await checkBox(page, 3).check();
   await run(page, prompt);
   await expect(page.getByText("I can see: AMBER, CEDAR")).toBeVisible({
     timeout: 20_000,
   });
   expect(runs.at(-1)).toHaveLength(5);
-  // After the Run: all ticked, and the suggestion is gone.
+  // After the Run: all checked, and the suggestion is gone.
   await expect(next(page)).toHaveText("Next Run sends all 4 earlier answers");
   await expect(panel(page).locator("[data-advice-line]")).toHaveCount(0);
   await expect(panel(page).locator("[data-advice-why]")).toHaveCount(0);
 });
 
-test("Ask the LLM: a reply that names no answer leaves every tick off and says so", async ({
+test("Ask the LLM: a reply that names no answer leaves every answer unchecked and says so", async ({
   page,
   context,
 }) => {
@@ -336,9 +399,10 @@ test("Ask the LLM: a reply that names no answer leaves every tick off and says s
   adviceReply = '{"relevant":[]}';
   await askButton(page).click();
   await expect(panel(page).locator("[data-advice-line]")).toContainText(
-    "The LLM found no earlier answer that matters for this prompt, so none is ticked.",
+    "The LLM found no earlier answer that matters for this prompt, so none is checked.",
   );
-  for (let i = 1; i <= 3; i++) await expect(tick(page, i)).not.toBeChecked();
+  for (let i = 1; i <= 3; i++)
+    await expect(checkBox(page, i)).not.toBeChecked();
   await expect(next(page)).toHaveText(
     "Your choice. Next Run sends none of 3 earlier answers",
   );
@@ -367,7 +431,7 @@ test("Ask the LLM without a key: the same words as a Run, and Open Account → K
   );
 });
 
-test("keyboard: the Context tab opens and closes the list, Space ticks, Escape goes back to the tab", async ({
+test("keyboard: the Context tab opens and closes the list, Space checks, Escape goes back to the tab", async ({
   page,
   context,
 }) => {
@@ -377,11 +441,11 @@ test("keyboard: the Context tab opens and closes the list, Space ticks, Escape g
   await expect(panel(page)).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(
-    page.getByRole("button", { name: "Tick all", exact: true }),
+    page.getByRole("button", { name: "Check all", exact: true }),
   ).toBeFocused();
-  await tick(page, 2).focus();
+  await checkBox(page, 2).focus();
   await page.keyboard.press("Space");
-  await expect(tick(page, 2)).not.toBeChecked();
+  await expect(checkBox(page, 2)).not.toBeChecked();
   await expect(next(page)).toHaveText(
     "Your choice. Next Run sends 2 of 3 earlier answers",
   );
@@ -391,11 +455,178 @@ test("keyboard: the Context tab opens and closes the list, Space ticks, Escape g
   await page.keyboard.press("Space");
   await expect(panel(page)).toBeVisible();
   // The choice is kept while the list is closed and opened again.
-  await expect(tick(page, 2)).not.toBeChecked();
+  await expect(checkBox(page, 2)).not.toBeChecked();
+});
+
+// --- Task U31e (prototype P5) ---------------------------------------
+
+const showButton = (page: Page, n: number) =>
+  row(page, n).locator("[data-context-show]");
+
+// How far the answer's entry sits below the top of the Transcript's
+// scrolling area, in pixels (0 = its prompt is at the top).
+async function entryOffset(page: Page, n: number): Promise<number> {
+  const id = await row(page, n).getAttribute("data-turn-id");
+  return page.locator(`[data-transcript-entry="${id}"]`).evaluate((el) => {
+    const scroller = el.closest("[data-transcript-scroll]")!;
+    return (
+      el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    );
+  });
+}
+
+test("11-D9: a finished Run adds a line; an imported prompt never run gets none", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { imported: true });
+  await openContext(page);
+  const rows = panel(page).locator("[data-context-turn]");
+  // Four prompts in the Transcript, three lines: the import has no answer.
+  await expect(
+    page.getByText("Prompt: CODE DELTA Imported, never run", { exact: true }),
+  ).toBeAttached();
+  await expect(rows).toHaveCount(3);
+  await expect(panel(page)).not.toContainText("CODE DELTA");
+
+  await run(page, "CODE EMBER A new question");
+  await expect(page.getByText(/^I can see:/)).toBeAttached({ timeout: 20_000 });
+  await expect(rows).toHaveCount(4);
+  await expect(row(page, 4)).toContainText("CODE EMBER A new question");
+  await expect(checkBox(page, 4)).toBeChecked();
+});
+
+test("11-D9: with many answers the lines scroll under the buttons, with a scroll bar", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 12 });
+  await openContext(page);
+  const list = panel(page).locator("[data-context-list]");
+  await expect(list.locator("[data-context-turn]")).toHaveCount(12);
+  const m = await list.evaluate((el) => ({
+    overflowY: getComputedStyle(el).overflowY,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+    // A scroll bar that takes room (not a hidden overlay one).
+    bar: (el as HTMLElement).offsetWidth - el.clientWidth,
+  }));
+  expect(m.overflowY).toBe("auto");
+  expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
+  expect(m.bar).toBeGreaterThan(0);
+  // The buttons stay in view while the lines scroll.
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(row(page, 12)).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Check all", exact: true }),
+  ).toBeInViewport();
+  const head = await box(panel(page).locator(".context-panel-head"));
+  const listBox = await box(list);
+  expect(listBox.y).toBeGreaterThanOrEqual(head.y + head.height);
+});
+
+test("11-D11: clicking a line's text shows its answer at the top of the Transcript and leaves the check box alone", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 8 });
+  await openContext(page);
+  await checkBox(page, 3).uncheck();
+  await expect(next(page)).toHaveText(
+    "Your choice. Next Run sends 7 of 8 earlier answers",
+  );
+
+  await showButton(page, 3).click();
+  await expect(row(page, 3)).toHaveAttribute("data-shown", "true");
+  await expect(showButton(page, 3)).toHaveAttribute("aria-current", "true");
+  expect(Math.abs(await entryOffset(page, 3))).toBeLessThanOrEqual(2);
+  await expect(
+    page.getByText("Prompt: Question number 3", { exact: true }),
+  ).toBeInViewport();
+  // The click did not change any check box.
+  await expect(checkBox(page, 3)).not.toBeChecked();
+
+  await showButton(page, 2).click();
+  expect(Math.abs(await entryOffset(page, 2))).toBeLessThanOrEqual(2);
+  await expect(checkBox(page, 2)).toBeChecked();
+  await expect(row(page, 3)).not.toHaveAttribute("data-shown", "true");
+  await expect(next(page)).toHaveText(
+    "Your choice. Next Run sends 7 of 8 earlier answers",
+  );
+});
+
+test("11-D11: the Up and Down arrow keys move between lines and show each answer", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 8 });
+  await openContext(page);
+  await showButton(page, 2).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(showButton(page, 3)).toBeFocused();
+  await expect(row(page, 3)).toHaveAttribute("data-shown", "true");
+  expect(Math.abs(await entryOffset(page, 3))).toBeLessThanOrEqual(2);
+  await page.keyboard.press("ArrowDown");
+  await expect(row(page, 4)).toHaveAttribute("data-shown", "true");
+  expect(Math.abs(await entryOffset(page, 4))).toBeLessThanOrEqual(2);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(showButton(page, 1)).toBeFocused();
+  await expect(row(page, 1)).toHaveAttribute("data-shown", "true");
+  expect(Math.abs(await entryOffset(page, 1))).toBeLessThanOrEqual(2);
+  // Up on the first line stays there; from a check box the arrows work too.
+  await page.keyboard.press("ArrowUp");
+  await expect(showButton(page, 1)).toBeFocused();
+  await checkBox(page, 5).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(showButton(page, 6)).toBeFocused();
+  await expect(row(page, 6)).toHaveAttribute("data-shown", "true");
+  for (let i = 1; i <= 8; i++) await expect(checkBox(page, i)).toBeChecked();
+});
+
+test("11-D6: while a Run is going the whole View bar is greyed and does not react", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context);
+  await openContext(page);
+  const region = page.locator("[data-view-bar-region]");
+  await expect(region).not.toHaveAttribute("data-run-locked", "true");
+
+  const arrived = holdNextRun();
+  await replaceComposerText(page.getByLabel("Prompt"), "HOLD this Run");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await arrived;
+
+  await expect(region).toHaveAttribute("data-run-locked", "true");
+  await expect(region).toHaveAttribute("inert", "");
+  expect(
+    Number(await region.evaluate((el) => getComputedStyle(el).opacity)),
+  ).toBeLessThan(1);
+  await expect(contextTab(page)).toBeDisabled();
+  await expect(checkBox(page, 2)).toBeDisabled();
+  await expect(showButton(page, 2)).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Check all", exact: true }),
+  ).toBeDisabled();
+  await expect(askButton(page)).toBeDisabled();
+  // Clicks reach nothing: no check changes, no line is shown.
+  await checkBox(page, 2).click({ force: true });
+  await showButton(page, 2).click({ force: true });
+  await expect(checkBox(page, 2)).toBeChecked();
+  await expect(row(page, 2)).not.toHaveAttribute("data-shown", "true");
+
+  release?.();
+  await expect(page.getByText(/^I can see:/)).toBeAttached({ timeout: 20_000 });
+  await expect(region).not.toHaveAttribute("data-run-locked", "true");
+  await expect(contextTab(page)).toBeEnabled();
+  await showButton(page, 2).click();
+  await expect(row(page, 2)).toHaveAttribute("data-shown", "true");
 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`${scheme}: the View bar, the Context list and the LLM's suggestions are readable (screenshots)`, async ({
+  test(`${scheme}: alternating lines, the shown line and the LLM's suggestions are readable (screenshots)`, async ({
     page,
     context,
   }) => {
@@ -404,15 +635,15 @@ for (const scheme of ["light", "dark"] as const) {
       "screenshots and the sweep at 1280 px",
     );
     await page.emulateMedia({ colorScheme: scheme });
-    await seed(page, context);
+    await seed(page, context, { many: 8 });
     await expectPageTheme(page, scheme);
 
-    const folder = process.env.U31D_SHOTS;
+    const folder = process.env.U31E_SHOTS;
     const save = async (name: string) => {
       if (!folder) return;
       mkdirSync(folder, { recursive: true });
       await page.screenshot({
-        path: path.join(folder, `p4-${name}-${scheme}.png`),
+        path: path.join(folder, `p5-${name}-${scheme}.png`),
       });
     };
     const expectReadable = async (name: string, scope: Locator) => {
@@ -423,24 +654,57 @@ for (const scheme of ["light", "dark"] as const) {
         ).toBeGreaterThanOrEqual(MIN_CONTRAST);
       }
     };
+    const bg = (n: number) =>
+      row(page, n).evaluate((el) => getComputedStyle(el).backgroundColor);
 
     const region = page.locator("[data-view-bar-region]");
     await expectReadable("View bar", region);
-    await save("full");
-
     await openContext(page);
-    await expectReadable("Context list", region);
+
+    // 11-D10: odd lines on the page background, even lines on grey.
+    const odd = await bg(1);
+    const even = await bg(2);
+    expect(even).not.toBe(odd);
+    expect(await bg(3)).toBe(odd);
+    expect(await bg(4)).toBe(even);
+    await expectReadable("Context view, alternating lines", region);
     await save("context");
 
+    // 11-D11: a line clicked, its answer at the top of the Transcript.
+    await showButton(page, 4).click();
+    expect(Math.abs(await entryOffset(page, 4))).toBeLessThanOrEqual(2);
+    expect(await bg(4)).not.toBe(even);
+    await expectReadable("Context view, shown line", region);
+    await save("shown");
+
+    // The LLM's mark shows on a grey line and on a plain one.
+    await replaceComposerText(page.getByLabel("Prompt"), "Which ones matter?");
+    adviceReply =
+      '{"relevant":[{"n":1,"why":"The first question"},{"n":2,"why":"The second question"}]}';
+    await askButton(page).click();
+    await expect(row(page, 2).locator("[data-advice-why]")).toBeVisible();
+    for (const n of [1, 2]) {
+      const shadow = await row(page, n).evaluate(
+        (el) => getComputedStyle(el).boxShadow,
+      );
+      expect(shadow).toContain("inset");
+    }
+    await expectReadable("Context view with suggestions", region);
+    await save("suggested");
+
+    // 11-D6: greyed during a Run.
+    const arrived = holdNextRun();
     await replaceComposerText(
       page.getByLabel("Prompt"),
-      "Interaction between Gabapentin and antidepressants?",
+      "HOLD for the picture",
     );
-    adviceReply =
-      '{"relevant":[{"n":1,"why":"Same drug: its function matters for interactions"}]}';
-    await askButton(page).click();
-    await expect(row(page, 1).locator("[data-advice-why]")).toBeVisible();
-    await expectReadable("Context list with suggestions", region);
-    await save("suggested");
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await arrived;
+    await expect(region).toHaveAttribute("data-run-locked", "true");
+    await save("locked");
+    release?.();
+    await expect(region).not.toHaveAttribute("data-run-locked", "true", {
+      timeout: 20_000,
+    });
   });
 }

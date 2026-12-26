@@ -461,6 +461,22 @@ export function Workspace({
   // closed, and the LLM's suggested ticks (Ask the LLM), which last until
   // the next Run, as the ticks do.
   const [contextOpen, setContextOpen] = useState(false);
+  // Task U31e (11-D11): a Context line shows its answer at once, its
+  // prompt at the top of the Transcript. The newest answer may be too
+  // short to reach the top; then the Transcript scrolls as far as it can.
+  const transcriptBox = useRef<HTMLDivElement>(null);
+  function showTurnInTranscript(turnId: string) {
+    const box = transcriptBox.current;
+    const scroller = box?.querySelector<HTMLElement>(
+      "[data-transcript-scroll]",
+    );
+    const entry = box?.querySelector<HTMLElement>(
+      `[data-transcript-entry="${CSS.escape(turnId)}"]`,
+    );
+    if (!scroller || !entry) return;
+    scroller.scrollTop +=
+      entry.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  }
   const [contextAdvice, setContextAdvice] = useState<ContextAdvice | null>(
     null,
   );
@@ -977,8 +993,9 @@ export function Workspace({
                       onAdvice={setContextAdvice}
                       onOpenKeys={openAccountKeys}
                       runDisabled={execution.loading}
+                      onShowTurn={showTurnInTranscript}
                     />
-                    <div style={{ flex: 1, minHeight: 0 }}>
+                    <div ref={transcriptBox} style={{ flex: 1, minHeight: 0 }}>
                       <TouchScroll>
                         <DiscussionContent
                           discussionId={activeDiscussionId}

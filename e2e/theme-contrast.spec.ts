@@ -150,7 +150,7 @@ async function sweepApp(page: Page) {
   );
 
   // Task U31d: the View bar's Context list, then with the LLM's
-  // suggested ticks (Ask the LLM, answered here by a stand-in).
+  // suggested checks (Ask the LLM, answered here by a stand-in).
   const contextTab = page.getByRole("tab", { name: "Context" });
   await contextTab.click();
   const contextPanel = page.locator("[data-context-panel]");

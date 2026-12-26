@@ -241,22 +241,21 @@ test("Ask about this answer only sends just that turn", async ({
   expect(bodies[0].context).toEqual({ turnIds: [ids[0]] });
 });
 
-test("Untick all and Tick all", async ({ page, context }) => {
+test("Uncheck all and Check all", async ({ page, context }) => {
   await seed(page, context, true);
   await openContext(page);
-  await page.getByRole("button", { name: "Untick all" }).click();
+  await page.getByRole("button", { name: "Uncheck all" }).click();
   await expect(panelLine(page)).toContainText(
     "none of 3 earlier answers · 0 of 3 pictures",
   );
   await page
     .locator('[data-context-turn="3"]')
-    .getByRole("checkbox")
-    .first()
+    .locator("[data-context-check]")
     .check();
   await expect(panelLine(page)).toContainText(
     "1 of 3 earlier answers · 1 of 3 pictures",
   );
-  await page.getByRole("button", { name: "Tick all", exact: true }).click();
+  await page.getByRole("button", { name: "Check all", exact: true }).click();
   await expect(panelLine(page)).toContainText(
     "all 3 earlier answers · 3 pictures",
   );
@@ -288,13 +287,16 @@ test("on the iPad the Context list is easy to tap: every row at least 44 points 
   );
   await seed(page, context, true);
   await openContext(page);
-  const labels = page.locator("[data-context-panel] label");
+  // Each line's text (it shows the answer) and each "send its picture".
+  const labels = page.locator(
+    "[data-context-panel] [data-context-show], [data-context-panel] label",
+  );
   await expect(labels).toHaveCount(6);
   for (let i = 0; i < 6; i++) {
     const box = (await labels.nth(i).boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
-  for (const name of ["Tick all", "Untick all", "Ask the LLM"]) {
+  for (const name of ["Check all", "Uncheck all", "Ask the LLM"]) {
     const box = (await page
       .getByRole("button", { name, exact: true })
       .boundingBox())!;

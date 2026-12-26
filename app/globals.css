@@ -772,17 +772,21 @@ select.toolbar-select:disabled {
 :root {
   --view-bar-bg: var(--notebook-bar-bg);
   --view-tab-accent: #2563eb;
-  --context-suggested-bg: #eef4ff;
   --context-why: #1d4ed8;
   --context-badge-text: #fff;
+  /* Task U31e (11-D10): every second answer line on light grey; the line
+     whose answer is shown in the Transcript on a pale blue (11-D11). */
+  --context-row-alt: #f2f3f5;
+  --context-shown-bg: #e3ecff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --view-tab-accent: #6ea0ff;
-    --context-suggested-bg: #172744;
     --context-why: #9cbcff;
     --context-badge-text: #0c111b;
+    --context-row-alt: #18202e;
+    --context-shown-bg: #233a63;
   }
 }
 
@@ -850,11 +854,26 @@ select.toolbar-select:disabled {
   min-width: 0;
 }
 
+/* Task U31e (11-D6): while a Run is going, the whole bar is greyed; the
+   region is also inert, so nothing in it reacts. */
+.view-region-locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Task U31e (11-D9): the head stays put and the answer lines scroll
+   under it, with a scroll bar that shows without first scrolling (on a
+   Mac the default bar hides until one scrolls). */
 .context-panel {
+  display: flex;
+  flex-direction: column;
   max-height: min(320px, 40vh);
-  overflow-y: auto;
   padding: 8px 12px 10px;
   font-size: 14px;
+}
+
+.context-panel > :not(.context-list) {
+  flex-shrink: 0;
 }
 
 .context-panel-head {
@@ -910,15 +929,42 @@ select.toolbar-select:disabled {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.context-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.context-list::-webkit-scrollbar-track {
+  background: var(--context-row-alt);
+}
+
+.context-list::-webkit-scrollbar-thumb {
+  background: var(--text-faint);
+  border-radius: 5px;
+  border: 2px solid var(--context-row-alt);
 }
 
 .context-row {
   border-top: 1px solid var(--border-subtle);
-  padding: 2px 4px;
+  padding: 2px 4px 2px 8px;
 }
 
+.context-row:nth-child(even) {
+  background: var(--context-row-alt);
+}
+
+/* A line the LLM suggests: a blue bar on its left edge, which shows on
+   either background and on the shown line too. */
 .context-row[data-suggested="true"] {
-  background: var(--context-suggested-bg);
+  box-shadow: inset 4px 0 0 var(--view-tab-accent);
+}
+
+.context-row[data-shown="true"] {
+  background: var(--context-shown-bg);
 }
 
 .context-row-main {
@@ -926,7 +972,44 @@ select.toolbar-select:disabled {
   align-items: center;
   gap: 10px;
   min-height: 36px;
+}
+
+.context-row-show {
+  appearance: none;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+}
+
+/* Hover: no button grey (it would sit under the muted time and number);
+   the prompt is underlined instead, as a link to its answer. */
+.context-row-show:hover:not(:disabled) {
+  background: transparent;
+}
+
+.context-row-show:hover:not(:disabled) .context-row-prompt {
+  text-decoration: underline;
+}
+
+.context-row-show:focus-visible {
+  outline: 2px solid var(--view-tab-accent);
+  outline-offset: -2px;
+}
+
+.context-row[data-shown="true"] .context-row-number {
+  color: var(--text-strong);
+  font-weight: bold;
 }
 
 .context-row-main input,
@@ -1000,6 +1083,7 @@ select.toolbar-select:disabled {
 /* Nik's iPad: rows and buttons big enough to tap. */
 @media (pointer: coarse) {
   .context-row-main,
+  .context-row-show,
   .context-row-pictures,
   .context-panel-actions button {
     min-height: 44px;
