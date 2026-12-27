@@ -5,6 +5,7 @@ import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction, confirmDeleteDialog } from "./rowMenuActions";
 import { barEntries, chooseNotebookInBar } from "./notebookBarHelpers";
+import { openAbout } from "./topBarHelpers";
 
 // Verifies the real UI round trip: export a notebook to a real downloaded
 // .pact file, feed that exact file back into the Import flow, and confirm
@@ -137,8 +138,8 @@ test("exporting a notebook and importing it back creates a second, content-ident
   // Task 70. The file names the build that wrote it, in the very words
   // of the build badge on the page at the same moment.
   // Task U31b, 1.2-D1: on the main screen the version is in About.
-  await page.getByRole("button", { name: "About", exact: true }).click();
-  const about = page.getByRole("dialog", { name: "About pact-web" });
+  // Task U31i (9-D1): About pact-web is in the Top bar's Help menu.
+  const about = await openAbout(page);
   const badgeText = (
     await about.locator("[data-build-label]").textContent()
   )?.trim();

@@ -109,11 +109,12 @@ test("at 1280 pixels the Top bar is one row of eight same-width controls, withou
     "Account",
     "Model",
     "Provider",
-    "About",
+    // Task U31i (9-D1): About became Help, in the same place.
+    "Help",
   ]);
   expect(list[0].width).toBe(100);
   await expect(more(page)).toHaveCount(0);
-  // About at the right end.
+  // Help at the right end.
   const bar = await box(topBar(page));
   const about = list[list.length - 1];
   expect(bar.x + bar.width - (about.x + about.width)).toBeLessThanOrEqual(12);
@@ -141,11 +142,15 @@ test("at 1280 pixels the Top bar is one row of eight same-width controls, withou
   await seeded.admin.auth.admin.deleteUser(seeded.userId);
 });
 
+// Task U31i (9-D1): when Help moves into More, its two items go there as
+// they are, not as a menu inside the menu.
+const HELP_ITEMS = ["Report a problem…", "About pact-web"];
 for (const { width, moved } of [
   { width: 1180, moved: ["Import", "Settings"] },
-  { width: 1100, moved: ["Import", "Settings", "About"] },
-  { width: 800, moved: ["Import", "Settings", "About"] },
+  { width: 1100, moved: ["Import", "Settings", "Help"] },
+  { width: 800, moved: ["Import", "Settings", "Help"] },
 ]) {
+  const items = moved.flatMap((m) => (m === "Help" ? HELP_ITEMS : [m]));
   test(`at ${width} pixels the Top bar stays one row and More holds ${moved.join(", ")}`, async ({
     page,
     context,
@@ -171,8 +176,8 @@ for (const { width, moved } of [
     // Mouse: More lists the moved buttons, in order, with icons.
     await more(page).click();
     const menu = page.getByRole("menu", { name: "More" });
-    await expect(menu.getByRole("menuitem")).toHaveText(moved);
-    await expect(menu.locator("svg[data-menu-icon]")).toHaveCount(moved.length);
+    await expect(menu.getByRole("menuitem")).toHaveText(items);
+    await expect(menu.locator("svg[data-menu-icon]")).toHaveCount(items.length);
     await menu.getByRole("menuitem", { name: "Settings" }).click();
     const settings = page.getByRole("dialog");
     await expect(settings).toBeVisible();
@@ -192,9 +197,9 @@ for (const { width, moved } of [
 
     // The last moved item is chosen with the keyboard.
     await page.keyboard.press("Enter");
-    for (let i = 0; i < moved.length; i++) await page.keyboard.press("Tab");
+    for (let i = 0; i < items.length; i++) await page.keyboard.press("Tab");
     await expect(menu.getByRole("menuitem").last()).toBeFocused();
-    if (moved.includes("About")) {
+    if (moved.includes("Help")) {
       await page.keyboard.press("Enter");
       await expect(
         page.getByRole("dialog", { name: "About pact-web" }),

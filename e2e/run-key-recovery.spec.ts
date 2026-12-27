@@ -17,8 +17,8 @@ import {
 import {
   accountDialog,
   ANSWERS,
-  askButtons,
-  continueButtons,
+  newestAnswerLine,
+  answers,
   expectAnswersScroll,
   expectInView,
   KEY_LABEL,
@@ -30,6 +30,11 @@ import {
   seedWithAnswers,
   typeAndRun,
 } from "./runKeyRecoveryHelpers";
+import {
+  ASK_ONE_ITEM,
+  CONTINUE_ITEM,
+  chooseFromAnswerLine,
+} from "./answerLineMenuHelpers";
 
 // Task D17k on Chrome. A Run refused for a rejected key, in a discussion
 // with several long answers: the error is in view without scrolling, next
@@ -99,15 +104,12 @@ for (const provider of ["anthropic", "openai"] as const) {
     // are in view together.
     await scrollAnswers(page, "end");
     await expectInView(page, runBar(page), "the error, list at its end");
+    // Task U31i (11-D13): where Continue and Ask about this answer only
+    // start now, the newest Answer line in the Context view.
     await expectInView(
       page,
-      continueButtons(page).last(),
-      "the newest answer's Continue",
-    );
-    await expectInView(
-      page,
-      askButtons(page).last(),
-      "the newest answer's Ask about this answer only",
+      await newestAnswerLine(page),
+      "the newest Answer line",
     );
 
     await expectNoSidewaysScroll(page, runBarWords(page), runBar(page));
@@ -164,7 +166,7 @@ for (const provider of ["anthropic", "openai"] as const) {
 
     // Run again works (the stand-in refuses only prompts with REJECT).
     await typeAndRun(page, "test run");
-    await expect(continueButtons(page)).toHaveCount(ANSWERS + 1, {
+    await expect(answers(page)).toHaveCount(ANSWERS + 1, {
       timeout: 20_000,
     });
     await expect(runBar(page)).toHaveCount(0);
@@ -243,7 +245,8 @@ test("Continue and Ask about this answer only work as before while the error sho
   page.on("request", (r) => {
     if (r.url().includes("/api/execute")) executes.push(r.url());
   });
-  await continueButtons(page).last().click();
+  // Task U31i (11-D13): from the newest Answer line's menu.
+  await chooseFromAnswerLine(page, "last", CONTINUE_ITEM);
   await expect(prompt(page)).toHaveText("");
   await expectInView(page, runBar(page), "the error after Continue");
   expect(executes).toEqual([]);
@@ -251,7 +254,7 @@ test("Continue and Ask about this answer only work as before while the error sho
   // Ask about this answer only: the same, and the next question carries
   // only that answer (Task 71).
   await prompt(page).fill("still here");
-  await askButtons(page).last().click();
+  await chooseFromAnswerLine(page, "last", ASK_ONE_ITEM);
   await expect(prompt(page)).toHaveText("");
   await expect(page.locator("[data-context-next]")).toContainText(
     "Your choice.",
@@ -261,7 +264,7 @@ test("Continue and Ask about this answer only work as before while the error sho
 
   // And the next Run goes out as usual.
   await typeAndRun(page, "a follow-up");
-  await expect(continueButtons(page)).toHaveCount(ANSWERS + 1, {
+  await expect(answers(page)).toHaveCount(ANSWERS + 1, {
     timeout: 20_000,
   });
   await expect(runBar(page)).toHaveCount(0);

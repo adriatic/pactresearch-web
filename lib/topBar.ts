@@ -3,7 +3,9 @@
 // One row of controls, all the same width (4-D1), that never wraps into a
 // second row (4-D4). When the window is too narrow for all of them, the
 // least-used ones move, in this order, into one "More" menu at the right
-// end: Import first, then Settings, then About.
+// end: Import first, then Settings, then About. Task U31i (9-D1): About
+// is now Help, a small menu with "Report a problem…" and "About pact-web",
+// in About's place and with its width.
 //
 // The widths are fixed here rather than measured, so how many controls fit
 // is a pure sum and can be unit-tested. 100 pixels holds the longest label,
@@ -17,7 +19,7 @@ export const TOP_BAR_GAP = 6;
 export const TOP_BAR_FIXED_COUNT = 5;
 
 // The ones that may move into More, least used first.
-export const TOP_BAR_MOVABLE = ["import", "settings", "about"] as const;
+export const TOP_BAR_MOVABLE = ["import", "settings", "help"] as const;
 export type TopBarMovable = (typeof TOP_BAR_MOVABLE)[number];
 
 function slotsIn(width: number): number {

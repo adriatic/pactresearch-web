@@ -967,6 +967,13 @@ select.toolbar-select:disabled {
   background: var(--context-shown-bg);
 }
 
+/* Task U31i (11-D13): the Answer line whose menu is open is outlined, so
+   it is clear which answer the menu acts on. */
+.context-row[data-menu-open="true"] {
+  outline: 2px solid var(--book-cover-selected);
+  outline-offset: -2px;
+}
+
 .context-row-main {
   display: flex;
   align-items: center;
@@ -975,6 +982,11 @@ select.toolbar-select:disabled {
 }
 
 .context-row-show {
+  /* Task U31i (11-D13): a long press opens the line's menu on a touch
+     screen, not Safari's own callout or a text selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   appearance: none;
   display: flex;
   flex: 1 1 auto;
@@ -1157,4 +1169,40 @@ select.toolbar-select:disabled {
   .copy-choice {
     min-height: 44px;
   }
+}
+
+/* Task U31i (9-D1): the Report a problem form's choice of what went
+   wrong, the last error pact-web showed, and the note on what is sent. */
+.report-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+
+.report-kinds legend {
+  padding: 0 4px;
+  font-weight: bold;
+}
+
+.report-kinds label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.report-error-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.report-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85em;
 }

@@ -12,6 +12,7 @@ import {
   type ContrastItem,
 } from "./themeHelpers";
 import { chooseNotebookInBar } from "./notebookBarHelpers";
+import { openReportProblem } from "./topBarHelpers";
 
 // Task D11. A contrast sweep on a light and a dark device (Task D11g:
 // the page follows the device, emulated here): every piece of text the
@@ -194,10 +195,13 @@ async function sweepApp(page: Page) {
     );
   }
 
-  const report = page.getByRole("dialog", { name: "Diagnostic capture" });
+  // Task U31i (9-D1): opened from the Top bar's Help menu.
+  const report = page.getByRole("dialog", { name: "Report a problem" });
   await dialog(
     "Report a problem",
-    () => page.getByRole("button", { name: "Report a problem" }).click(),
+    async () => {
+      await openReportProblem(page);
+    },
     report,
     () => report.getByRole("button", { name: "Close" }).click(),
   );

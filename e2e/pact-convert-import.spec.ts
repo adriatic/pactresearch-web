@@ -288,7 +288,9 @@ test("a never-run entry that was re-run right after imports as a single answered
   }).toPass({ timeout: 15_000 });
   await delta.click();
   const main = page.locator("main");
-  await expect(main.getByRole("button", { name: "Continue" })).toHaveCount(1, {
+  // Task U31i (11-D13): the answer is there; it no longer has a Continue
+  // button under it to count.
+  await expect(main.locator("[data-llm-label]")).toHaveCount(1, {
     timeout: 15_000,
   });
   await expect(

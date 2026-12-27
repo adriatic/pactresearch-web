@@ -8,6 +8,7 @@ import {
   seedSignedIn,
   type Seeded,
 } from "./themeHelpers";
+import { openAbout } from "./topBarHelpers";
 
 // Task U31b (pact-web redesign, prototype P2). Area numbers and decision
 // codes are those of Claude.ai's design article "pact-web redesign":
@@ -204,9 +205,11 @@ test("the version line is off the main screen, and About in the Top bar shows th
   // No version line on the main screen.
   await expect(page.locator("[data-build-label]")).toHaveCount(0);
 
+  // Task U31i (9-D1): About became Help, in the same place; About
+  // pact-web is its second item.
   const about = page
     .locator("header[data-switch-ms]")
-    .getByRole("button", { name: "About", exact: true });
+    .getByRole("button", { name: "Help", exact: true });
   await expect(about).toBeVisible();
   // At the Top bar's right end: nothing in the bar lies to its right.
   const aboutBox = (await about.boundingBox())!;
@@ -219,8 +222,7 @@ test("the version line is off the main screen, and About in the Top bar shows th
     }
   }
 
-  await about.click();
-  const dialog = page.getByRole("dialog", { name: "About pact-web" });
+  const dialog = await openAbout(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "pact-web" })).toBeVisible();
   // The same text the version line shows (still shown on the sign-in
@@ -230,7 +232,7 @@ test("the version line is off the main screen, and About in the Top bar shows th
   await expect(dialog).toBeHidden();
 
   // Escape closes it too.
-  await about.click();
+  await openAbout(page);
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -375,9 +377,8 @@ for (const scheme of ["light", "dark"] as const) {
       await page.keyboard.press("Enter");
       await expectOpen(page);
 
-      // About.
-      await page.getByRole("button", { name: "About", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "About pact-web" });
+      // About (task U31i, 9-D1: in the Help menu).
+      const dialog = await openAbout(page);
       await expect(dialog).toBeVisible();
       for (const item of await contrastSweep(dialog)) {
         expect(

@@ -5,6 +5,12 @@ import path from "node:path";
 import { standInPort } from "./standInPorts";
 import { replaceComposerText } from "./composerText";
 import {
+  ASK_ONE_ITEM,
+  CONTINUE_ITEM,
+  chooseFromAnswerLine,
+  openAnswerLineMenu,
+} from "./answerLineMenuHelpers";
+import {
   contrastSweep,
   expectPageTheme,
   MIN_CONTRAST,
@@ -302,11 +308,12 @@ test("the View bar sits between the Composer and the Transcript, with only the C
   await expect(panel(page)).toHaveCount(0);
   await expect(contextTab(page)).toHaveAttribute("aria-selected", "false");
 
-  // Continue and Ask about this answer only stay under each answer.
-  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(3);
+  // Task U31i (11-D13): Continue and Ask about this answer only are no
+  // longer under the answers; an Answer line's menu has them.
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Ask about this answer only" }),
-  ).toHaveCount(3);
+  ).toHaveCount(0);
 });
 
 test("Context list: the checks and the n-of-m line decide what the Run sends, then all are checked again", async ({
@@ -358,7 +365,7 @@ test("Ask the LLM: off with an empty Composer; its reply becomes suggested check
   await seed(page, context);
   await openContext(page);
   // The Composer opens with the last prompt in it; Continue empties it.
-  await page.getByRole("button", { name: "Continue" }).last().click();
+  await chooseFromAnswerLine(page, "last", CONTINUE_ITEM);
   await expect(page.getByLabel("Prompt")).toHaveText("");
   await expect(askButton(page)).toBeDisabled();
 
@@ -911,3 +918,201 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+// --- Task U31i (prototype P9, 11-D13) ---------------------------------
+// Continue and "Ask about this answer only" left the Transcript; they are
+// an Answer line's menu now: the right mouse button, the Menu key or
+// Shift-F10 on a focused line, or a long press on a touch screen.
+
+const lineMenu = (page: Page) =>
+  page.getByRole("menu", { name: /^Answer \d+$/ });
+const placeholderOf = (page: Page) =>
+  page.locator(".tiptap p.is-editor-empty").first();
+
+test("11-D13: right-clicking an Answer line opens its menu, styled like the row menus; Escape closes it and gives the focus back", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context);
+  const menu = await openAnswerLineMenu(page, 2);
+  await expect(menu).toHaveAccessibleName("Answer 2");
+  await expect(menu).toHaveClass(/pact-menu/);
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    CONTINUE_ITEM,
+    ASK_ONE_ITEM,
+  ]);
+  await expect(menu.locator("[data-menu-icon]")).toHaveCount(2);
+  await expect(row(page, 2)).toHaveAttribute("data-menu-open", "true");
+  // The browser's own menu does not open over it, and the line is not
+  // shown by the right-click.
+  await expect(row(page, 2)).not.toHaveAttribute("data-shown", "true");
+  // The menu is where the mouse was: next to the line.
+  const line = (await showButton(page, 2).boundingBox())!;
+  const box = (await menu.boundingBox())!;
+  expect(Math.abs(box.y - (line.y + line.height / 2))).toBeLessThan(40);
+
+  // Screenshots for the U31i report (local build only).
+  const folder = process.env.U31I_SHOTS;
+  if (folder) {
+    mkdirSync(folder, { recursive: true });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(200);
+      await page.screenshot({
+        path: path.join(folder, `p9-answer-line-menu-${scheme}.png`),
+      });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+  for (const item of await contrastSweep(menu)) {
+    expect(
+      item.ratio,
+      `Answer line menu: "${item.text}" ${item.fg} on ${item.bg}`,
+    ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+  }
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row(page, 2)).not.toHaveAttribute("data-menu-open", "true");
+  // The Context view stays open.
+  await expect(panel(page)).toBeVisible();
+
+  // From the keyboard: Shift-F10 on the focused line; the first item has
+  // the focus; Escape gives the focus back to the line.
+  await openAnswerLineMenu(page, 2, "keyboard");
+  await expect(
+    lineMenu(page).getByRole("menuitem", { name: CONTINUE_ITEM }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(lineMenu(page)).toHaveCount(0);
+  await expect(showButton(page, 2)).toBeFocused();
+  // And the Menu key.
+  await page.keyboard.press("ContextMenu");
+  await expect(lineMenu(page)).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(lineMenu(page)).toHaveCount(0);
+});
+
+test("11-D13: Continue from this answer clears the Composer and the next Run sends every checked answer", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context);
+  const prompt = page.getByLabel("Prompt");
+  await expect(prompt).toHaveText(PROMPTS[2], { timeout: 15_000 });
+  await chooseFromAnswerLine(page, 1, CONTINUE_ITEM);
+  await expect(prompt).toHaveText("");
+  await expect(prompt).toBeFocused();
+  // The answer ends in no question, so the usual hint is shown.
+  await expect(placeholderOf(page)).toHaveAttribute(
+    "data-placeholder",
+    /Enter prompt/,
+  );
+  await expect(next(page)).toHaveText("Next Run sends all 3 earlier answers");
+  const before = runs.length;
+  await page.keyboard.type("CODE words, please.");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText(/^I can see:/)).toBeVisible({ timeout: 20_000 });
+  expect(runs.length).toBe(before + 1);
+  const sent = JSON.stringify(runs.at(-1));
+  for (const code of ["AMBER", "BIRCH", "CEDAR"]) expect(sent).toContain(code);
+});
+
+test("11-D13: Ask about this answer only, from the keyboard, checks only that line, and the Run sends only it", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context);
+  const prompt = page.getByLabel("Prompt");
+  await expect(prompt).toHaveText(PROMPTS[2], { timeout: 15_000 });
+  await chooseFromAnswerLine(page, 2, ASK_ONE_ITEM, "keyboard");
+  await expect(prompt).toHaveText("");
+  await expect(prompt).toBeFocused();
+  await expect(next(page)).toHaveText(
+    "Your choice. Next Run sends 1 of 3 earlier answers",
+  );
+  await expect(checkBox(page, 1)).not.toBeChecked();
+  await expect(checkBox(page, 2)).toBeChecked();
+  await expect(checkBox(page, 3)).not.toBeChecked();
+  const before = runs.length;
+  await page.keyboard.type("Only this one.");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText(/^I can see:/)).toBeVisible({ timeout: 20_000 });
+  expect(runs.length).toBe(before + 1);
+  const sent = JSON.stringify(runs.at(-1));
+  expect(sent).toContain("CODE BIRCH");
+  expect(sent).not.toContain("CODE AMBER");
+  expect(sent).not.toContain("CODE CEDAR");
+});
+
+test("11-D13 and 11-D6: the Answer line's menu closes when a Run starts and does not open during it", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context);
+  await replaceComposerText(page.getByLabel("Prompt"), "HOLD this Run");
+  await openAnswerLineMenu(page, 1);
+
+  // Run while the menu is open. Pressed without a pointer event, because
+  // a click outside the menu closes it by itself: this proves the Run
+  // closes it.
+  const arrived = holdNextRun();
+  await page
+    .getByRole("button", { name: "Run", exact: true })
+    .evaluate((button) => (button as HTMLButtonElement).click());
+  await arrived;
+  await expect(lineMenu(page)).toHaveCount(0);
+
+  // Neither the mouse nor the keyboard opens it during the Run.
+  await showButton(page, 2).click({ button: "right", force: true });
+  await expect(lineMenu(page)).toHaveCount(0);
+  await row(page, 2).dispatchEvent("keydown", {
+    key: "F10",
+    shiftKey: true,
+    bubbles: true,
+  });
+  await page.waitForTimeout(300);
+  await expect(lineMenu(page)).toHaveCount(0);
+
+  release?.();
+  await expect(page.getByText(/^I can see:/)).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator("[data-view-bar-region]")).not.toHaveAttribute(
+    "data-run-locked",
+    "true",
+  );
+  await openAnswerLineMenu(page, 2);
+});
+
+test("11-D13: on a touch screen a long press on an Answer line opens its menu, and the tap does not also show the answer", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context);
+  await openContext(page);
+  const target = showButton(page, 2);
+  const box = (await target.boundingBox())!;
+  const at = {
+    clientX: box.x + 20,
+    clientY: box.y + box.height / 2,
+    pointerType: "touch",
+    isPrimary: true,
+    bubbles: true,
+  };
+  // A short tap opens no menu.
+  await target.dispatchEvent("pointerdown", at);
+  await target.dispatchEvent("pointerup", at);
+  await page.waitForTimeout(700);
+  await expect(lineMenu(page)).toHaveCount(0);
+
+  await target.dispatchEvent("pointerdown", at);
+  await page.waitForTimeout(700);
+  await expect(lineMenu(page)).toBeVisible();
+  await target.dispatchEvent("pointerup", at);
+  await target.dispatchEvent("click");
+  await expect(row(page, 2)).not.toHaveAttribute("data-shown", "true");
+  await lineMenu(page).getByRole("menuitem", { name: CONTINUE_ITEM }).click();
+  await expect(page.getByLabel("Prompt")).toHaveText("");
+  // The next ordinary tap shows the answer again.
+  await target.click();
+  await expect(row(page, 2)).toHaveAttribute("data-shown", "true");
+});

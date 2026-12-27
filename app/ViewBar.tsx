@@ -7,6 +7,7 @@ import type { RichContent } from "@/lib/richContent";
 import { ticksFromAdvice } from "@/lib/contextAdvice";
 import { OPEN_KEYS_LABEL } from "@/lib/rejectedKeyWords";
 import type { PlanSummary } from "./contextSummary";
+import { PointMenu } from "./PointMenu";
 
 // Task U31d (design part 11, 11-D1 to 11-D3). The View bar: a row of tabs
 // between the Composer and the Transcript, drawn like the tabs of Visual
@@ -24,6 +25,17 @@ import type { PlanSummary } from "./contextSummary";
 // arrows step through the lines, Home and End go to the first and the
 // newest (11-D11, U31e-D5); while a Run is going the whole
 // bar is greyed and inert (11-D6). There is no Run button here (11-D12).
+//
+// Task U31i (11-D13): the Continue and "Ask about this answer only"
+// buttons under each answer in the Transcript are gone. Their work starts
+// here: right-clicking an Answer line, or the Menu key or Shift-F10 on a
+// focused one, opens a small menu with "Continue from this answer" and
+// "Ask about this answer only". Like the rest of the bar it is off while
+// a Run is going (11-D6): the menu closes and does not open. A touch
+// screen has no right button, and Safari on the iPad raises no context
+// menu event for a finger, so holding a finger on a line for half a
+// second opens the same menu there (the tap that ends it does not also
+// show the answer).
 
 export interface ContextTurn {
   id: string;
@@ -95,6 +107,8 @@ export function ViewBar({
   runDisabled,
   shownId,
   onShowTurn,
+  onContinueFrom,
+  onAskAboutOnly,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -117,6 +131,12 @@ export function ViewBar({
   // Scroll the Transcript so this answer's prompt is at the top, and mark
   // its line as the one shown.
   onShowTurn: (turnId: string) => void;
+  // Task U31i (11-D13), the Answer line's menu. Continue from this answer:
+  // clear the Composer and put the answer's closing question there as
+  // grey hint text. Ask about this answer only: the same, with only this
+  // line checked for the next Run.
+  onContinueFrom: (turn: ContextTurn) => void;
+  onAskAboutOnly: (turn: ContextTurn) => void;
 }) {
   const contextTab = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
@@ -127,6 +147,49 @@ export function ViewBar({
     setError(null);
   }
   const showButtons = useRef(new Map<string, HTMLButtonElement>());
+
+  // Task U31i (11-D13): the Answer line whose menu is open, where, and
+  // whether the keyboard opened it. Closed when a Run starts (11-D6) and
+  // when another discussion opens.
+  const [lineMenu, setLineMenu] = useState<{
+    turnId: string;
+    at: { x: number; y: number };
+    fromKeyboard: boolean;
+  } | null>(null);
+  const [menuFor, setMenuFor] = useState(discussionId);
+  if (lineMenu && (runDisabled || menuFor !== discussionId)) {
+    setLineMenu(null);
+  }
+  if (menuFor !== discussionId) setMenuFor(discussionId);
+  // Task U31i: the long press on a touch screen.
+  const LONG_PRESS_MS = 500;
+  const pressTimer = useRef<number | null>(null);
+  const pressStart = useRef<{ x: number; y: number } | null>(null);
+  const longPressed = useRef(false);
+  function cancelPress() {
+    if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+    pressStart.current = null;
+  }
+  useEffect(() => cancelPress, []);
+  const menuTurn = lineMenu
+    ? turns.find((t) => t.id === lineMenu.turnId)
+    : undefined;
+
+  function openLineMenu(turnId: string, at: { x: number; y: number } | null) {
+    if (runDisabled) return;
+    if (at) {
+      setLineMenu({ turnId, at, fromKeyboard: false });
+      return;
+    }
+    // From the keyboard: under the line's text, at its left.
+    const rect = showButtons.current.get(turnId)?.getBoundingClientRect();
+    setLineMenu({
+      turnId,
+      at: rect ? { x: rect.left, y: rect.bottom } : { x: 0, y: 0 },
+      fromKeyboard: true,
+    });
+  }
 
   const allIds = turns.map((t) => t.id);
   const ticked = new Set(choice?.turnIds ?? allIds);
@@ -237,6 +300,16 @@ export function ViewBar({
     End: () => turns.length - 1,
   };
   function onRowKeyDown(event: KeyboardEvent<HTMLLIElement>, index: number) {
+    // Task U31i (11-D13): the Menu key, or Shift-F10, opens the line's
+    // menu, as they open a context menu elsewhere.
+    if (
+      event.key === "ContextMenu" ||
+      (event.key === "F10" && event.shiftKey)
+    ) {
+      event.preventDefault();
+      openLineMenu(turns[index].id, null);
+      return;
+    }
     const step = STEP[event.key];
     if (!step) return;
     const next = step(index);
@@ -401,6 +474,48 @@ export function ViewBar({
                     data-suggested={why !== undefined ? "true" : undefined}
                     data-shown={shown ? "true" : undefined}
                     onKeyDown={(event) => onRowKeyDown(event, index)}
+                    onPointerDown={(event) => {
+                      longPressed.current = false;
+                      if (event.pointerType !== "touch" || runDisabled) return;
+                      cancelPress();
+                      const at = { x: event.clientX, y: event.clientY };
+                      pressStart.current = at;
+                      pressTimer.current = window.setTimeout(() => {
+                        pressTimer.current = null;
+                        longPressed.current = true;
+                        openLineMenu(turn.id, at);
+                      }, LONG_PRESS_MS);
+                    }}
+                    onPointerMove={(event) => {
+                      const start = pressStart.current;
+                      if (
+                        start &&
+                        Math.hypot(
+                          event.clientX - start.x,
+                          event.clientY - start.y,
+                        ) > 10
+                      ) {
+                        cancelPress();
+                      }
+                    }}
+                    onPointerUp={cancelPress}
+                    onPointerCancel={cancelPress}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      // A contextmenu the keyboard raised (Windows) comes
+                      // at 0,0: place it as the keyboard's own.
+                      const fromKeyboard =
+                        event.clientX === 0 && event.clientY === 0;
+                      openLineMenu(
+                        turn.id,
+                        fromKeyboard
+                          ? null
+                          : { x: event.clientX, y: event.clientY },
+                      );
+                    }}
+                    data-menu-open={
+                      lineMenu?.turnId === turn.id ? "true" : undefined
+                    }
                   >
                     <div className="context-row-main">
                       <input
@@ -429,7 +544,15 @@ export function ViewBar({
                           if (el) showButtons.current.set(turn.id, el);
                           else showButtons.current.delete(turn.id);
                         }}
-                        onClick={() => show(turn.id)}
+                        onClick={() => {
+                          // The tap that ends a long press opened the menu;
+                          // it does not also show the answer.
+                          if (longPressed.current) {
+                            longPressed.current = false;
+                            return;
+                          }
+                          show(turn.id);
+                        }}
                       >
                         <span className="context-row-number">{index + 1}</span>
                         <span className="context-row-prompt">
@@ -475,6 +598,32 @@ export function ViewBar({
             </ol>
           )}
         </div>
+      )}
+      {lineMenu && menuTurn && (
+        <PointMenu
+          label={`Answer ${turns.indexOf(menuTurn) + 1}`}
+          at={lineMenu.at}
+          focusFirst={lineMenu.fromKeyboard}
+          anchor={() =>
+            showButtons.current.get(menuTurn.id)?.closest("li") ?? null
+          }
+          onClose={(restoreFocus) => {
+            setLineMenu(null);
+            if (restoreFocus) showButtons.current.get(menuTurn.id)?.focus();
+          }}
+          items={[
+            {
+              label: "Continue from this answer",
+              icon: "continue",
+              onSelect: () => onContinueFrom(menuTurn),
+            },
+            {
+              label: "Ask about this answer only",
+              icon: "ask-one",
+              onSelect: () => onAskAboutOnly(menuTurn),
+            },
+          ]}
+        />
       )}
     </div>
   );

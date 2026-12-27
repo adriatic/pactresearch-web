@@ -9,8 +9,8 @@ import {
 import {
   accountDialog,
   ANSWERS,
-  askButtons,
-  continueButtons,
+  newestAnswerLine,
+  answers,
   expectAnswersScroll,
   expectInView,
   KEY_LABEL,
@@ -73,15 +73,12 @@ for (const provider of ["anthropic", "openai"] as const) {
 
     await scrollAnswers(page, "end");
     await expectInView(page, runBar(page), "the error, list at its end");
+    // Task U31i (11-D13): where Continue and Ask about this answer only
+    // start now, the newest Answer line in the Context view.
     await expectInView(
       page,
-      continueButtons(page).last(),
-      "the newest Continue",
-    );
-    await expectInView(
-      page,
-      askButtons(page).last(),
-      "the newest Ask about this answer only",
+      await newestAnswerLine(page),
+      "the newest Answer line",
     );
     await expectNoSidewaysScroll(page, runBarWords(page), runBar(page));
     for (const scheme of ["light", "dark"] as const) {
@@ -107,7 +104,7 @@ for (const provider of ["anthropic", "openai"] as const) {
     await expect(prompt(page)).toHaveText("REJECT test run");
 
     await typeAndRun(page, "test run");
-    await expect(continueButtons(page)).toHaveCount(ANSWERS + 1, {
+    await expect(answers(page)).toHaveCount(ANSWERS + 1, {
       timeout: 20_000,
     });
   });

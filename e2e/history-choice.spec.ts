@@ -3,6 +3,11 @@ import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { replaceComposerText } from "./composerText";
+import {
+  ASK_ONE_ITEM,
+  chooseFromAnswerLine,
+  openAnswerLineMenu,
+} from "./answerLineMenuHelpers";
 
 // Task 71 Stage 2. Choosing which earlier turns and pictures go with one
 // question. Task U31d: chosen in the View bar's Context list now, which
@@ -223,16 +228,12 @@ test("Ask about this answer only sends just that turn", async ({
   context,
 }) => {
   const { ids } = await seed(page, context, true);
-  const askButtons = page.getByRole("button", {
-    name: "Ask about this answer only",
-  });
-  await expect(askButtons).toHaveCount(3);
-  // The first answer's button.
-  await askButtons.first().click();
+  // Task U31i (11-D13): from the first Answer line's menu, no longer a
+  // button under the answer.
+  await chooseFromAnswerLine(page, 1, ASK_ONE_ITEM);
   await expect(next(page)).toHaveText(
     "Your choice. Next Run sends 1 of 3 earlier answers",
   );
-  await openContext(page);
   await expect(panelLine(page)).toContainText(
     "1 of 3 earlier answers · 1 of 3 pictures",
   );
@@ -271,10 +272,18 @@ test("a short discussion without pictures runs exactly as before", async ({
   const bodies = await captureRuns(page);
   await run(page, "And then?");
   expect(bodies[0].context).toBeUndefined();
-  // Ask about this answer only is still there, next to Continue.
+  // Task U31i (11-D13): Ask about this answer only is in each Answer
+  // line's menu now, not under the answers.
   await expect(
     page.getByRole("button", { name: "Ask about this answer only" }),
-  ).toHaveCount(3);
+  ).toHaveCount(0);
+  const menu = await openAnswerLineMenu(page, 1);
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Continue from this answer",
+    "Ask about this answer only",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 });
 
 test("on the iPad the Context list is easy to tap: every row at least 44 points tall", async ({

@@ -53,12 +53,25 @@ export function RowMenu({
   label,
   items,
   trigger,
+  keepsFocus = false,
 }: {
   label: string;
   items: RowMenuItem[];
   // Task U31c: a trigger other than the row's "⋮" (the Top bar's More).
   trigger?: { content: React.ReactNode; className?: string; title?: string };
+  // Task U31i (9-D1): a menu that holds "Report a problem…" (Help, or More
+  // when Help has moved there). A mouse click on it neither takes the
+  // focus nor counts as the user's last click, as the old floating Report
+  // button did not (DiagnosticCapture.tsx): a report must describe what
+  // the user had focused and clicked, not this menu.
+  keepsFocus?: boolean;
 }) {
+  const diagProps = keepsFocus
+    ? {
+        "data-pact-diag": "",
+        onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
+      }
+    : {};
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number }>({
     top: 0,
@@ -143,6 +156,7 @@ export function RowMenu({
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
+        {...diagProps}
         onClick={(event) => {
           // The row underneath is a tree item that selects on click.
           // Opening its menu must not also switch the active discussion.
@@ -163,6 +177,7 @@ export function RowMenu({
           aria-label={label}
           onClick={(event) => event.stopPropagation()}
           className="pact-menu"
+          {...diagProps}
           style={{
             position: "fixed",
             top: position.top,

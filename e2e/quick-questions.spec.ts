@@ -16,6 +16,7 @@ import {
   BUILT_IN_NOT_DELETED,
   QUICK_QUESTION_ANSWERED,
 } from "@/lib/quickQuestions";
+import { openAnswerLineMenu } from "./answerLineMenuHelpers";
 
 // Task U31g (prototype P7): design part 12, the built-in Quick questions
 // notebook (12-D1 to 12-D4), and 3-D3, the smaller discussion names. The
@@ -258,10 +259,9 @@ test("12-D1: Quick questions is first in the Notebook bar, with QQ on its book, 
     .getByRole("button", { name: "Actions for Quick questions" })
     .click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText([
-    "New quick question",
-    "Export",
-  ]);
+  // Task U31i (12-D5): no "New quick question" here any more; the
+  // Explorer's button is the only way.
+  await expect(menu.getByRole("menuitem")).toHaveText(["Export"]);
   await page.keyboard.press("Escape");
 
   // The server refuses too.
@@ -351,11 +351,9 @@ test("12-D1: a new quick question starts empty and becomes its own discussion", 
   await seed(page, context);
   await openQuickQuestions(page);
   await askQuick(page, "Is gabapentin a controlled substance?");
-  // From the answered notice: a new one, empty.
-  await page
-    .locator("[data-quick-answered]")
-    .getByRole("button", { name: "+ New quick question" })
-    .click();
+  // A new one, empty, from the Explorer's button (task U31i, 12-D5: the
+  // answered notice has none any more).
+  await page.locator("[data-new-quick-question]").click();
   await expect(header(page)).toContainText("New quick question");
   await expect(page.getByLabel("Prompt")).toHaveText("");
   await expect(page.getByLabel("Prompt")).toBeFocused();
@@ -645,9 +643,14 @@ test("12-D2: Copy to notebook into an existing notebook and into a new one; the 
   await expect(
     page.getByText(`Prompt: ${prompt}`, { exact: true }),
   ).toBeVisible();
-  // The copy is an ordinary discussion: it has the View bar and Continue.
+  // The copy is an ordinary discussion: it has the View bar, and its
+  // Answer line has the menu with Continue (task U31i, 11-D13).
   await expect(page.locator("[data-view-bar-region]")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(1);
+  const lineMenu = await openAnswerLineMenu(page, 1);
+  await expect(
+    lineMenu.getByRole("menuitem", { name: "Continue from this answer" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The quick question stays.
   await openQuickQuestions(page);
@@ -735,10 +738,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     await openQuickQuestions(page);
     await askQuick(page, "Is gabapentin a controlled substance?");
-    await page
-      .locator("[data-quick-answered]")
-      .getByRole("button", { name: "+ New quick question" })
-      .click();
+    await page.locator("[data-new-quick-question]").click();
     await expect(header(page)).toContainText("New quick question");
     await expect(page.getByLabel("Prompt")).toHaveText("");
     await expect(page.getByLabel("Prompt")).toBeFocused();
@@ -766,3 +766,59 @@ for (const scheme of ["light", "dark"] as const) {
     await save("copy");
   });
 }
+
+// --- Task U31i (prototype P9, 12-D5) ----------------------------------
+// One "+ New quick question" button: the Explorer's (1), while Quick
+// questions is chosen. The answered quick question's line under the
+// Discussion header (5) keeps its words and loses its button, and Quick
+// questions' menu (2.1) has no "New quick question".
+
+test("12-D5: one + New quick question button, at the top of the Explorer; the answered line keeps its words without a button", async ({
+  page,
+  context,
+}) => {
+  const seeded = await seed(page, context, { key: false });
+  await seedAnsweredQuick(seeded, ["Is gabapentin a controlled substance?"]);
+  await page.reload();
+  await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+  await openQuickQuestions(page);
+  await discussionRow(page, "Is gabapentin a controlled substance?").click();
+  const answered = page.locator("[data-quick-answered]");
+  await expect(answered).toHaveText(
+    "This quick question has its answer. A quick question takes one prompt.",
+  );
+  await expect(answered.getByRole("button")).toHaveCount(0);
+  // The only one on the whole page is the Explorer's.
+  const buttons = page.getByRole("button", { name: /New quick question/ });
+  await expect(buttons).toHaveCount(1);
+  await expect(buttons).toHaveAttribute("data-new-quick-question", "true");
+  // Quick questions' menu: only Export.
+  await page
+    .getByRole("treeitem", { name: "Quick questions", exact: true })
+    .getByRole("button", { name: "Actions for Quick questions" })
+    .click();
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+    "Export",
+  ]);
+  await page.keyboard.press("Escape");
+  // The Explorer's button still starts a new, empty one.
+  await buttons.click();
+  await expect(header(page)).toContainText("New quick question");
+  await expect(page.getByLabel("Prompt")).toHaveText("");
+  await expect(page.getByLabel("Prompt")).toBeFocused();
+
+  // Screenshots for the U31i report (local build only).
+  const folder = process.env.U31I_SHOTS;
+  if (folder) {
+    await discussionRow(page, "Is gabapentin a controlled substance?").click();
+    await expect(answered).toBeVisible();
+    mkdirSync(folder, { recursive: true });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(200);
+      await page.screenshot({
+        path: path.join(folder, `p9-quick-answered-${scheme}.png`),
+      });
+    }
+  }
+});

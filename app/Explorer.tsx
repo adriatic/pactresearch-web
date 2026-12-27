@@ -1079,15 +1079,11 @@ export function Explorer({
                   label={`Actions for ${data.name}`}
                   items={
                     // Task U31g (12-D1): the built-in Quick questions
-                    // notebook has no Rename and no Delete; its one
-                    // constructive action is a new quick question.
+                    // notebook has no Rename and no Delete. Task U31i
+                    // (12-D5): nor "New quick question" -- the button at
+                    // the top of the Explorer is the only way to start one.
                     data.builtIn
                       ? [
-                          {
-                            label: "New quick question",
-                            icon: "add-discussion",
-                            onSelect: onNewQuickQuestion,
-                          },
                           {
                             label: "Export",
                             icon: "export",

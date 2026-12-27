@@ -6,10 +6,11 @@ import { isQuickQuestionsNotebook } from "@/lib/quickQuestions";
 import { useHistoryPlan } from "./useHistoryPlan";
 import type { ContextChoice } from "@/lib/historyPlan";
 import { useLayoutEffect, useRef, useState } from "react";
-import { RowMenu } from "./RowMenu";
+import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { controlWidth, movedIntoMore, type TopBarMovable } from "@/lib/topBar";
 import { ExplorerUnit } from "./ExplorerUnit";
 import { AboutDialog, type AboutBuild } from "./AboutDialog";
+import { openReportProblem } from "@/lib/reportProblem";
 import { EXPLORER_WIDTH } from "@/lib/explorerUnit";
 import { Explorer } from "./Explorer";
 import { NotebookBar, type NotebookBarEntry } from "./NotebookBar";
@@ -104,8 +105,13 @@ function TouchScroll({ children }: { children: React.ReactNode }) {
 const MOVED_LABEL: Record<TopBarMovable, string> = {
   import: "Import",
   settings: "Settings",
-  about: "About",
+  help: "Help",
 };
+
+// Task U31i (9-D1): Help's two items, in the Help menu or, when the
+// window is narrow, in More.
+const REPORT_PROBLEM_LABEL = "Report a problem…";
+const ABOUT_LABEL = "About pact-web";
 
 export function Workspace({
   initialDiscussionId,
@@ -878,7 +884,7 @@ export function Workspace({
               the word PACT (4-D3), the Provider choice showing only Claude
               or ChatGPT (4-D2), and never a second row (4-D4): when the
               window is too narrow for all of them, Import, Settings and
-              About, in that order, move into the More menu at the right
+              Help (About before U31i), in that order, move into the More menu at the right
               end (lib/topBar.ts). Messages that used to sit in the bar (an
               import's progress, a failed Provider change) are in a strip
               under it. */}
@@ -993,22 +999,43 @@ export function Workspace({
                 ))}
               </select>
             </span>
-            {/* Task U31b, 1.2-D2: About, at the right end. */}
-            {!moved.includes("about") && (
-              <button
-                type="button"
-                className="top-bar-control top-bar-end"
-                onClick={() => setShowAbout(true)}
-              >
-                About
-              </button>
+            {/* Task U31b, 1.2-D2: About, at the right end. Task U31i
+                (9-D1): About is now Help, a small menu with Report a
+                problem… and About pact-web, in the same place. */}
+            {!moved.includes("help") && (
+              <RowMenu
+                label="Help"
+                keepsFocus
+                trigger={{
+                  className: "top-bar-control top-bar-end",
+                  title: "Help: report a problem, or about pact-web",
+                  content: (
+                    <>
+                      Help <span aria-hidden="true">▾</span>
+                    </>
+                  ),
+                }}
+                items={[
+                  {
+                    label: REPORT_PROBLEM_LABEL,
+                    icon: "report",
+                    onSelect: openReportProblem,
+                  },
+                  {
+                    label: ABOUT_LABEL,
+                    icon: "about",
+                    onSelect: () => setShowAbout(true),
+                  },
+                ]}
+              />
             )}
             {moved.length > 0 && (
               <RowMenu
                 label="More"
+                keepsFocus={moved.includes("help")}
                 trigger={{
-                  // At the right end; after About while About is shown.
-                  className: moved.includes("about")
+                  // At the right end; after Help while Help is shown.
+                  className: moved.includes("help")
                     ? "top-bar-control top-bar-end"
                     : "top-bar-control",
                   title: "More: " + moved.map((m) => MOVED_LABEL[m]).join(", "),
@@ -1018,25 +1045,38 @@ export function Workspace({
                     </>
                   ),
                 }}
-                items={moved.map((m) =>
+                // Task U31i (9-D1): Help's two items go into More as they
+                // are, not as a menu inside the menu.
+                items={moved.flatMap((m): RowMenuItem[] =>
                   m === "import"
-                    ? {
-                        label: "Import",
-                        icon: "import" as const,
-                        onSelect: () => void handleImportClick(),
-                      }
-                    : m === "settings"
-                      ? {
-                          label: "Settings",
-                          icon: "settings" as const,
-                          disabled: settingsDisabled,
-                          onSelect: () => setShowSettings(true),
-                        }
-                      : {
-                          label: "About",
-                          icon: "about" as const,
-                          onSelect: () => setShowAbout(true),
+                    ? [
+                        {
+                          label: "Import",
+                          icon: "import" as const,
+                          onSelect: () => void handleImportClick(),
                         },
+                      ]
+                    : m === "settings"
+                      ? [
+                          {
+                            label: "Settings",
+                            icon: "settings" as const,
+                            disabled: settingsDisabled,
+                            onSelect: () => setShowSettings(true),
+                          },
+                        ]
+                      : [
+                          {
+                            label: REPORT_PROBLEM_LABEL,
+                            icon: "report" as const,
+                            onSelect: openReportProblem,
+                          },
+                          {
+                            label: ABOUT_LABEL,
+                            icon: "about" as const,
+                            onSelect: () => setShowAbout(true),
+                          },
+                        ],
                 )}
               />
             )}
@@ -1082,7 +1122,9 @@ export function Workspace({
                 />
               )}
               {/* Task U31g (12-D3): an answered quick question takes no
-                  more prompts; the way on is a new one. */}
+                  more prompts. Task U31i (12-D5): the line keeps its words
+                  but not its button; "+ New quick question" at the top of
+                  the Explorer is the only one. */}
               {quickAnswered && !execution.loading && (
                 <div
                   className="quick-answered"
@@ -1093,13 +1135,6 @@ export function Workspace({
                     This quick question has its answer. A quick question takes
                     one prompt.
                   </span>
-                  <button
-                    type="button"
-                    disabled={quickBusy}
-                    onClick={() => void newQuickQuestion()}
-                  >
-                    + New quick question
-                  </button>
                 </div>
               )}
               {quickError && (
@@ -1168,6 +1203,14 @@ export function Workspace({
                         runDisabled={execution.loading}
                         shownId={shownTurnId}
                         onShowTurn={showTurn}
+                        // Task U31i (11-D13): Continue and "Ask about this
+                        // answer only" start from an Answer line's menu.
+                        onContinueFrom={(turn) =>
+                          handleContinue(turn.response ?? "")
+                        }
+                        onAskAboutOnly={(turn) =>
+                          handleAskAbout(turn.id, turn.response ?? "")
+                        }
                       />
                     )}
                     <div ref={transcriptBox} style={{ flex: 1, minHeight: 0 }}>
@@ -1184,8 +1227,6 @@ export function Workspace({
                           // status dot -- task 42 Part C reuses it rather than
                           // introducing a third source of truth for "is it running".
                           isRunning={execution.loading}
-                          onContinue={openIsQuick ? undefined : handleContinue}
-                          onAskAbout={openIsQuick ? undefined : handleAskAbout}
                           // Task D17k: a refused key is shown above the
                           // composer instead (RunKeyError), not here too.
                           executionError={

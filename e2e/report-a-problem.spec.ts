@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { openReportProblem } from "./topBarHelpers";
 
 // Task 39: the permanent "Report a problem" capture, replacing task 36's
 // throwaway bookmarklets.
@@ -11,6 +12,10 @@ import { createServerClient } from "@supabase/ssr";
 // actually useful in the field: the pointer hit-test must report where
 // the USER last clicked, not the Report button they just pressed to open
 // the capture.
+//
+// Task U31i (9-D1): the form opens from the Top bar's Help menu now; the
+// menu, like the old floating button, takes neither the focus nor the
+// last click, so both properties still hold.
 
 interface LocalSupabaseStatus {
   API_URL: string;
@@ -27,7 +32,7 @@ function getLocalSupabaseStatus(): LocalSupabaseStatus {
 
 async function readCapture(page: Page) {
   await expect(
-    page.getByRole("dialog", { name: "Diagnostic capture" }),
+    page.getByRole("dialog", { name: "Report a problem" }),
   ).toBeVisible();
   const raw = await page.getByLabel("Diagnostic capture JSON").inputValue();
   return JSON.parse(raw);
@@ -123,7 +128,8 @@ test("Report a problem captures a sane payload from an idle composer, and copy/d
   await page.keyboard.type("diagnostic smoke", { delay: 10 });
   const promptBox = (await prompt.boundingBox())!;
 
-  await page.getByRole("button", { name: "Report a problem" }).click();
+  // Task U31i (9-D1): from the Top bar's Help menu, by mouse.
+  await openReportProblem(page);
   const capture = await readCapture(page);
 
   // Shape.
@@ -187,7 +193,7 @@ test("Report a problem captures a sane payload from an idle composer, and copy/d
   // Escape closes it, and the app is still usable afterwards.
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("dialog", { name: "Diagnostic capture" }),
+    page.getByRole("dialog", { name: "Report a problem" }),
   ).toHaveCount(0);
   await prompt.click();
   await page.keyboard.type(" still typable", { delay: 10 });
@@ -321,7 +327,8 @@ test("Report a problem also captures cleanly mid-run, while a response is execut
     { timeout: 10_000 },
   );
 
-  await page.getByRole("button", { name: "Report a problem" }).click();
+  // Task U31i (9-D1): from the Top bar's Help menu, by mouse.
+  await openReportProblem(page);
   const capture = await readCapture(page);
 
   expect(capture.errors).toEqual({});
@@ -338,7 +345,7 @@ test("Report a problem also captures cleanly mid-run, while a response is execut
 
   await page.getByRole("button", { name: "Close" }).click();
   await expect(
-    page.getByRole("dialog", { name: "Diagnostic capture" }),
+    page.getByRole("dialog", { name: "Report a problem" }),
   ).toHaveCount(0);
 
   // Let the in-flight run actually finish before tearing down its data.

@@ -14,7 +14,10 @@ export type MenuIconName =
   | "import"
   | "settings"
   | "about"
-  | "copy";
+  | "copy"
+  | "continue"
+  | "ask-one"
+  | "report";
 
 const PATHS: Record<MenuIconName, React.ReactNode> = {
   // A speech bubble with a plus inside.
@@ -66,6 +69,29 @@ const PATHS: Record<MenuIconName, React.ReactNode> = {
     <>
       <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
       <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+    </>
+  ),
+  // Task U31i (11-D13): an arrow turning down and on, "Continue from
+  // this answer".
+  continue: (
+    <>
+      <path d="M3 3.5v4a2.5 2.5 0 0 0 2.5 2.5H13" />
+      <path d="M10 7l3 3-3 3" />
+    </>
+  ),
+  // Task U31i (11-D13): a speech bubble with a single dot, "Ask about
+  // this answer only".
+  "ask-one": (
+    <>
+      <path d="M3 4.5A2 2 0 0 1 5 2.5h6a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7.5L4.5 13v-2.5H5a2 2 0 0 1-2-2z" />
+      <circle cx="8" cy="6.5" r="1.1" fill="currentColor" />
+    </>
+  ),
+  // Task U31i (9-D1): a flag, "Report a problem…".
+  report: (
+    <>
+      <path d="M3.5 14V2.5" />
+      <path d="M3.5 3h8l-1.8 2.8 1.8 2.7h-8" />
     </>
   ),
   // An "i" in a circle.

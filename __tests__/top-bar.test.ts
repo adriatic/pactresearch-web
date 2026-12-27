@@ -6,7 +6,7 @@ import {
   movedIntoMore,
 } from "@/lib/topBar";
 
-// Task U31c, 4-D4: the Top bar never wraps; Import, Settings and About,
+// Task U31c, 4-D4: the Top bar never wraps; Import, Settings and Help (About before U31i),
 // in that order, move into More when there is no room for them.
 const row = (controls: number) =>
   controls * TOP_BAR_CONTROL_WIDTH + (controls - 1) * TOP_BAR_GAP;
@@ -17,15 +17,15 @@ describe("movedIntoMore", () => {
     expect(movedIntoMore(Number.POSITIVE_INFINITY)).toEqual([]);
   });
 
-  it("moves Import first, then Settings, then About, keeping a slot for More", () => {
+  it("moves Import first, then Settings, then Help, keeping a slot for More", () => {
     expect(movedIntoMore(row(8) - 1)).toEqual(["import", "settings"]);
     expect(movedIntoMore(row(7))).toEqual(["import", "settings"]);
-    expect(movedIntoMore(row(7) - 1)).toEqual(["import", "settings", "about"]);
-    expect(movedIntoMore(row(6))).toEqual(["import", "settings", "about"]);
+    expect(movedIntoMore(row(7) - 1)).toEqual(["import", "settings", "help"]);
+    expect(movedIntoMore(row(6))).toEqual(["import", "settings", "help"]);
   });
 
   it("never moves the five that always stay", () => {
-    expect(movedIntoMore(0)).toEqual(["import", "settings", "about"]);
+    expect(movedIntoMore(0)).toEqual(["import", "settings", "help"]);
   });
 
   it("fits all eight in the work area at 1280 pixels beside the open unit", () => {
