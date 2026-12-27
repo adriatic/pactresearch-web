@@ -85,7 +85,9 @@ export async function notebookCount(admin: SupabaseClient, userId: string) {
   const { count } = await admin
     .from("notebooks")
     .select("id", { count: "exact", head: true })
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    // Task U31g: not the built-in Quick questions notebook (part 12).
+    .eq("is_system", false);
   return count ?? 0;
 }
 

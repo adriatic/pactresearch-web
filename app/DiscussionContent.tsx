@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  FROM_QUICK_QUESTIONS_CELL_TYPE,
+  FROM_QUICK_QUESTIONS_NOTE,
+} from "@/lib/quickQuestions";
 import type { PastResponse } from "./useDiscussionExecution";
 import { MarkdownResponse } from "./MarkdownResponse";
 import { responseLlmLabel } from "@/lib/llmProviders";
@@ -132,7 +136,9 @@ export function DiscussionContent({
   isRunning: boolean;
   // Task 49. Called with that response's own text when its Continue
   // button is used.
-  onContinue: (responseText: string) => void;
+  // Absent in a quick question (task U31g, 12-D3): it takes one prompt,
+  // so neither Continue nor "Ask about this answer only" is shown.
+  onContinue?: (responseText: string) => void;
   // Task 71 Stage 2. Like Continue, and the next question sends only this
   // earlier turn.
   onAskAbout?: (responseId: string, responseText: string) => void;
@@ -208,6 +214,21 @@ export function DiscussionContent({
                     pact-web itself only saves completed runs, so this
                     branch is reached by imported rows alone. Continue is
                     hidden: there is no response to continue from. */}
+                {/* Task U31g (12-D2): an answer copied out of Quick
+                    questions says so, quietly. */}
+                {entry.cell_type === FROM_QUICK_QUESTIONS_CELL_TYPE && (
+                  <p
+                    data-from-quick-questions
+                    style={{
+                      margin: "0 0 0.5em",
+                      color: "var(--text-muted)",
+                      fontSize: "0.85em",
+                    }}
+                  >
+                    {FROM_QUICK_QUESTIONS_NOTE}: asked there with no system
+                    prompt.
+                  </p>
+                )}
                 {entry.response?.trim() ? (
                   <>
                     <MarkdownResponse content={entry.response} />
@@ -228,29 +249,33 @@ export function DiscussionContent({
                         put the button directly under the question mark,
                         which is exactly the case this button exists for
                         and the one where it reads worst. */}
-                    <div style={{ marginTop: "2.5em", marginBottom: "0.5em" }}>
-                      <button
-                        type="button"
-                        onClick={() => onContinue(entry.response ?? "")}
+                    {onContinue && (
+                      <div
+                        style={{ marginTop: "2.5em", marginBottom: "0.5em" }}
                       >
-                        Continue
-                      </button>
-                      {/* Task 71 Stage 2. Continue, but the next question
+                        <button
+                          type="button"
+                          onClick={() => onContinue(entry.response ?? "")}
+                        >
+                          Continue
+                        </button>
+                        {/* Task 71 Stage 2. Continue, but the next question
                           carries only this one earlier turn. */}
-                      {onAskAbout && (
-                        <>
-                          {" "}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onAskAbout(entry.id, entry.response ?? "")
-                            }
-                          >
-                            Ask about this answer only
-                          </button>
-                        </>
-                      )}
-                    </div>
+                        {onAskAbout && (
+                          <>
+                            {" "}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAskAbout(entry.id, entry.response ?? "")
+                              }
+                            >
+                              Ask about this answer only
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p

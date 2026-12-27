@@ -3,6 +3,10 @@
 import { useRef } from "react";
 import { coverLetters, sortForNotebookBar } from "@/lib/notebookBar";
 import { NotebookBookIcon } from "./NotebookBookIcon";
+import {
+  QUICK_QUESTIONS_LETTERS,
+  isQuickQuestionsNotebook,
+} from "@/lib/quickQuestions";
 
 // Task U31a (pact-web redesign, first prototype). Area 10, the Notebook
 // bar: a column at the far left of the screen, left of the Explorer (area
@@ -33,6 +37,9 @@ import { NotebookBookIcon } from "./NotebookBookIcon";
 export interface NotebookBarEntry {
   id: string;
   name: string | null;
+  // Task U31g: marks the built-in Quick questions notebook.
+  is_system?: boolean | null;
+  category?: string | null;
 }
 
 export function NotebookBar({
@@ -70,13 +77,11 @@ export function NotebookBar({
   return (
     <nav aria-label="Notebooks" className="notebook-bar">
       <div className="notebook-bar-scroll">
-        {notebooks && notebooks.length === 0 && (
-          <p className="notebook-bar-empty">No notebooks yet</p>
-        )}
         <div ref={listRef} className="notebook-bar-list" onKeyDown={moveFocus}>
           {sortForNotebookBar(notebooks ?? []).map((notebook) => {
             const name = notebook.name || "Untitled notebook";
             const selected = notebook.id === currentNotebookId;
+            const builtIn = isQuickQuestionsNotebook(notebook);
             return (
               <div key={notebook.id}>
                 <button
@@ -84,11 +89,16 @@ export function NotebookBar({
                   className="notebook-bar-entry"
                   data-notebook-id={notebook.id}
                   data-selected={selected ? "true" : undefined}
+                  data-built-in={builtIn ? "quick-questions" : undefined}
                   aria-current={selected ? "true" : undefined}
                   onClick={() => onChoose(notebook.id)}
                 >
                   <NotebookBookIcon
-                    letters={coverLetters(notebook.name)}
+                    letters={
+                      builtIn
+                        ? QUICK_QUESTIONS_LETTERS
+                        : coverLetters(notebook.name)
+                    }
                     selected={selected}
                   />
                   <span className="notebook-bar-name">{name}</span>
@@ -97,6 +107,11 @@ export function NotebookBar({
             );
           })}
         </div>
+        {/* The built-in Quick questions notebook is always there, so the
+            note says the user has none of their own yet. */}
+        {notebooks &&
+          notebooks.filter((n) => !isQuickQuestionsNotebook(n)).length ===
+            0 && <p className="notebook-bar-empty">No notebooks yet</p>}
       </div>
       <div className="notebook-bar-foot">
         {/* Named "Add notebook", not "New notebook": the Top bar's New

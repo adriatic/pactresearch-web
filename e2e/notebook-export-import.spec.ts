@@ -767,7 +767,9 @@ test("an import that fails partway leaves no notebook behind", async ({
   const { count: notebooks } = await admin
     .from("notebooks")
     .select("id", { count: "exact", head: true })
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    // Task U31g: not the built-in Quick questions notebook (part 12).
+    .eq("is_system", false);
   const { count: discussions } = await admin
     .from("discussions")
     .select("id", { count: "exact", head: true })

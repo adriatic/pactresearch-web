@@ -713,6 +713,31 @@ test("U31e-D1: with the Context view closed, a short newest answer is shown as f
   await expect(panel(page).locator('[data-shown="true"]')).toHaveCount(1);
 });
 
+test("U31f-D1: after a Run with many answers, the Context view scrolls so the marked newest line is in sight", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 12 });
+  await openContext(page);
+  const list = panel(page).locator("[data-context-list]");
+  await list.evaluate((el) => (el.scrollTop = 0));
+  const inList = (n: number) =>
+    row(page, n).evaluate((el) => {
+      const l = el.closest("[data-context-list]")!.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return r.top >= l.top - 1 && r.bottom <= l.bottom + 1;
+    });
+  expect(await inList(1)).toBe(true);
+  await run(page, "CODE EMBER LONG the thirteenth question");
+  await expect(row(page, 13)).toHaveAttribute("data-shown", "true", {
+    timeout: 20_000,
+  });
+  await expect.poll(() => inList(13)).toBe(true);
+  expect(await inList(1)).toBe(false);
+  // Only the list scrolled: the page itself did not.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test("U31e-D1: a failed Run moves nothing", async ({ page, context }) => {
   await seed(page, context, { many: 8 });
   await openContext(page);

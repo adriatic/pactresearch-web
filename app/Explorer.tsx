@@ -10,6 +10,11 @@ import {
 import { useTree } from "@headless-tree/react";
 import { RowMenu } from "./RowMenu";
 import { NotebookBookIcon } from "./NotebookBookIcon";
+import {
+  NEW_QUICK_QUESTION_NAME,
+  builtInLast,
+  isQuickQuestionsNotebook,
+} from "@/lib/quickQuestions";
 import { DiscussionIcon } from "./DiscussionIcon";
 import { RenameDialog, type RenameTarget } from "./RenameDialog";
 import { DeleteDialog, type DeleteTarget } from "./DeleteDialog";
@@ -53,6 +58,9 @@ import { saveOrShareFile } from "@/lib/saveOrShareFile";
 interface Notebook {
   id: string;
   name: string | null;
+  // Task U31g: the built-in Quick questions notebook (lib/quickQuestions).
+  is_system?: boolean | null;
+  category?: string | null;
 }
 
 interface Discussion {
@@ -63,17 +71,43 @@ interface Discussion {
 
 type TreeNodeData =
   | { kind: "root" }
-  | { kind: "notebook"; notebookId: string; name: string }
+  | { kind: "notebook"; notebookId: string; name: string; builtIn: boolean }
   | {
       kind: "discussion";
       discussionId: string;
       notebookId: string;
       name: string;
+      // Task U31g: a quick question (in the built-in notebook).
+      quick: boolean;
     }
   | { kind: "empty-placeholder" };
 
+// Task U31g (design part 12): the built-in Quick questions notebook is
+// made, if missing, before the tree's first load in this page, so that
+// load already shows it -- no second load, which would race with
+// everything a first load does. Once per page; a failure is retried on
+// the next load.
+let quickQuestionsEnsured: Promise<void> | null = null;
+function ensureQuickQuestions(): Promise<void> {
+  quickQuestionsEnsured ??= fetch("/api/quick-questions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "ensure" }),
+  }).then(
+    (response) => {
+      if (!response.ok) quickQuestionsEnsured = null;
+    },
+    () => {
+      quickQuestionsEnsured = null;
+    },
+  );
+  return quickQuestionsEnsured;
+}
+
 function fetchNotebooks(): Promise<Notebook[]> {
-  return fetch("/api/notebooks").then((response) => response.json());
+  return ensureQuickQuestions()
+    .then(() => fetch("/api/notebooks"))
+    .then((response) => response.json());
 }
 
 function fetchDiscussions(): Promise<Discussion[]> {
@@ -136,6 +170,9 @@ export function Explorer({
   onNotebookCountChange,
   chosenNotebookId,
   onNotebooksChange,
+  onNewQuickQuestion,
+  quickBusy,
+  onCopyToNotebook,
 }: {
   activeDiscussionId: string | null;
   // The notebook NotebookCreator's "Add a discussion to this notebook"
@@ -190,9 +227,15 @@ export function Explorer({
   // Task U31a. After each load or local change: every notebook, for the
   // Notebook bar, and which one is current.
   onNotebooksChange: (
-    notebooks: { id: string; name: string | null }[],
+    notebooks: Notebook[],
     currentNotebookId: string | null,
   ) => void;
+  // Task U31g (part 12): start a new quick question, and "Copy to
+  // notebook…" from a quick question's menu (3.1).
+  onNewQuickQuestion: () => void;
+  // A new quick question is being made: its button is off meanwhile.
+  quickBusy: boolean;
+  onCopyToNotebook: (discussionId: string, name: string) => void;
 }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
@@ -315,8 +358,10 @@ export function Explorer({
   // Task U31a. The current notebook (see chosenNotebookId above). Before
   // the first load there are no notebooks, so it is null and the tree is
   // empty anyway.
+  // Task U31g: the built-in Quick questions notebook last here, so with
+  // nothing chosen yet the first notebook is still one of the user's own.
   const currentNotebookId = resolveCurrentNotebookId(
-    notebooks.map((n) => n.id),
+    (Array.isArray(notebooks) ? builtInLast(notebooks) : []).map((n) => n.id),
     chosenNotebookId,
     discussions.find((d) => d.id === activeDiscussionId)?.notebook_id ?? null,
   );
@@ -331,7 +376,10 @@ export function Explorer({
   // count is unknown, and the work area shows no hint.
   useEffect(() => {
     if (treeLoadVersion === 0 || !Array.isArray(notebooks)) return;
-    onNotebookCountChange(notebooks.length);
+    // Task U31g: the built-in notebook is not one the user made.
+    onNotebookCountChange(
+      notebooks.filter((n) => !isQuickQuestionsNotebook(n)).length,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notebooks, treeLoadVersion]);
 
@@ -594,6 +642,7 @@ export function Explorer({
             // display-layer guard regardless of how an empty name might
             // reach the database).
             name: notebook.name || "Untitled notebook",
+            builtIn: isQuickQuestionsNotebook(notebook),
           };
         }
         const discussion = discussions.find((d) => d.id === itemId);
@@ -603,6 +652,9 @@ export function Explorer({
             discussionId: discussion.id,
             notebookId: discussion.notebook_id,
             name: discussion.name || "Untitled discussion",
+            quick: isQuickQuestionsNotebook(
+              notebooks.find((n) => n.id === discussion.notebook_id),
+            ),
           };
         }
         return { kind: "root" };
@@ -839,6 +891,22 @@ export function Explorer({
           onDiscussionCreated(discussionId);
         }}
       />
+      {/* Task U31g (12-D1): in Quick questions, the plain way to start
+          one. The new quick question opens with an empty Composer. */}
+      {isQuickQuestionsNotebook(
+        notebooks.find((n) => n.id === currentNotebookId),
+      ) && (
+        <div className="explorer-quick-new">
+          <button
+            type="button"
+            data-new-quick-question
+            disabled={quickBusy}
+            onClick={onNewQuickQuestion}
+          >
+            + {NEW_QUICK_QUESTION_NAME}
+          </button>
+        </div>
+      )}
       <div {...tree.getContainerProps("Explorer")}>
         {tree.getItems().map((item) => {
           const data = item.getItemData();
@@ -856,7 +924,11 @@ export function Explorer({
                   color: "var(--text-faint)",
                 }}
               >
-                No discussions yet.
+                {isQuickQuestionsNotebook(
+                  notebooks.find((n) => `${n.id}::empty` === item.getId()),
+                )
+                  ? "No quick questions yet."
+                  : "No discussions yet."}
               </div>
             );
           }
@@ -975,44 +1047,63 @@ export function Explorer({
                 </div>
                 <RowMenu
                   label={`Actions for ${data.name}`}
-                  items={[
-                    {
-                      // First: the one constructive action, ahead of
-                      // three that act on what already exists. It also
-                      // keeps Delete last, furthest from the pointer's
-                      // resting place when the menu opens.
-                      label: "Add discussion",
-                      icon: "add-discussion",
-                      onSelect: () =>
-                        setAddTarget({
-                          notebookId: data.notebookId,
-                          notebookName: data.name,
-                        }),
-                    },
-                    {
-                      label: "Rename",
-                      icon: "rename",
-                      onSelect: () =>
-                        setRenameTarget({
-                          kind: "notebook",
-                          id: data.notebookId,
-                          name: data.name,
-                        }),
-                    },
-                    {
-                      label: "Export",
-                      icon: "export",
-                      onSelect: () =>
-                        handleExportNotebook(data.notebookId, data.name),
-                    },
-                    {
-                      label: "Delete notebook",
-                      icon: "delete",
-                      destructive: true,
-                      onSelect: () =>
-                        handleDeleteNotebook(data.notebookId, data.name),
-                    },
-                  ]}
+                  items={
+                    // Task U31g (12-D1): the built-in Quick questions
+                    // notebook has no Rename and no Delete; its one
+                    // constructive action is a new quick question.
+                    data.builtIn
+                      ? [
+                          {
+                            label: "New quick question",
+                            icon: "add-discussion",
+                            onSelect: onNewQuickQuestion,
+                          },
+                          {
+                            label: "Export",
+                            icon: "export",
+                            onSelect: () =>
+                              handleExportNotebook(data.notebookId, data.name),
+                          },
+                        ]
+                      : [
+                          {
+                            // First: the one constructive action, ahead of
+                            // three that act on what already exists. It also
+                            // keeps Delete last, furthest from the pointer's
+                            // resting place when the menu opens.
+                            label: "Add discussion",
+                            icon: "add-discussion",
+                            onSelect: () =>
+                              setAddTarget({
+                                notebookId: data.notebookId,
+                                notebookName: data.name,
+                              }),
+                          },
+                          {
+                            label: "Rename",
+                            icon: "rename",
+                            onSelect: () =>
+                              setRenameTarget({
+                                kind: "notebook",
+                                id: data.notebookId,
+                                name: data.name,
+                              }),
+                          },
+                          {
+                            label: "Export",
+                            icon: "export",
+                            onSelect: () =>
+                              handleExportNotebook(data.notebookId, data.name),
+                          },
+                          {
+                            label: "Delete notebook",
+                            icon: "delete",
+                            destructive: true,
+                            onSelect: () =>
+                              handleDeleteNotebook(data.notebookId, data.name),
+                          },
+                        ]
+                  }
                 />
               </div>
             );
@@ -1036,7 +1127,17 @@ export function Explorer({
             >
               {/* Task U31c, 3-D2: two overlapping speech bubbles. */}
               <DiscussionIcon />
-              <span style={{ flex: 1 }}>{data.name}</span>
+              {/* Task U31g, 3-D3: one step smaller than the notebook's
+                  name on the Notebook row (2), bold when open, and cut
+                  with "…" at the Explorer's fixed width, the whole name
+                  on hover. */}
+              <span
+                className="explorer-discussion-name"
+                data-discussion-name
+                title={data.name}
+              >
+                {data.name}
+              </span>
               {isExecuting && (
                 <span
                   aria-label="Currently running"
@@ -1055,6 +1156,18 @@ export function Explorer({
               <RowMenu
                 label={`Actions for ${data.name}`}
                 items={[
+                  // Task U31g (12-D2): a quick question can be copied
+                  // into one of the user's own notebooks.
+                  ...(data.quick
+                    ? [
+                        {
+                          label: "Copy to notebook…",
+                          icon: "copy" as const,
+                          onSelect: () =>
+                            onCopyToNotebook(data.discussionId, data.name),
+                        },
+                      ]
+                    : []),
                   {
                     label: "Rename",
                     icon: "rename",

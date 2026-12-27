@@ -43,6 +43,9 @@ export interface PastResponse {
   // the oldest turns were left out of that request to fit the model's
   // window. Not stored, so it shows for this session only.
   turns_left_out?: number;
+  // Task U31g: "from_quick_questions" on an answer copied out of Quick
+  // questions (lib/quickQuestions.ts); "assistant" or "user" otherwise.
+  cell_type?: string | null;
 }
 
 interface DiscussionRow {

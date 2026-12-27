@@ -13,7 +13,8 @@ export type MenuIconName =
   | "delete"
   | "import"
   | "settings"
-  | "about";
+  | "about"
+  | "copy";
 
 const PATHS: Record<MenuIconName, React.ReactNode> = {
   // A speech bubble with a plus inside.
@@ -58,6 +59,13 @@ const PATHS: Record<MenuIconName, React.ReactNode> = {
       <path d="M2.5 4.5h11M2.5 11.5h11" />
       <circle cx="5.5" cy="4.5" r="1.7" fill="currentColor" />
       <circle cx="10.5" cy="11.5" r="1.7" fill="currentColor" />
+    </>
+  ),
+  // Two overlapping sheets: a copy (task U31g, "Copy to notebook…").
+  copy: (
+    <>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+      <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
     </>
   ),
   // An "i" in a circle.

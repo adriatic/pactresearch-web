@@ -1092,3 +1092,68 @@ select.toolbar-select:disabled {
     min-height: 44px;
   }
 }
+
+/* Task U31g, 3-D3: discussion names on the Discussion rows (3) one step
+   smaller than the notebook's name on the Notebook row (2), bold when
+   open (the row sets that), and cut with "…" at the Explorer's fixed
+   width; the whole name is the row name's title, shown on hover. */
+.explorer-discussion-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875em;
+}
+
+/* Task U31g (part 12): "New quick question" at the top of Quick
+   questions' list in the Explorer. */
+.explorer-quick-new {
+  padding: 6px 8px 4px;
+}
+
+.explorer-quick-new button {
+  width: 100%;
+  text-align: left;
+}
+
+/* Task U31g (12-D3): under the Discussion header of an answered quick
+   question. */
+.quick-answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--view-bar-bg);
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.quick-answered span {
+  flex: 1 1 240px;
+}
+
+/* Task U31g (12-D2): the notebooks offered by Copy to notebook. */
+.copy-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.copy-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .copy-choice {
+    min-height: 44px;
+  }
+}

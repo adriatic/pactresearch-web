@@ -73,7 +73,10 @@ async function seedLibrary(
 
 const bar = (page: Page) => page.getByRole("navigation", { name: "Notebooks" });
 // The notebooks' entries only, not the "+" at the bar's foot.
-const entries = (page: Page) => bar(page).locator("button[data-notebook-id]");
+// Task U31g: the user's own notebooks; the built-in Quick questions
+// notebook (part 12) is always there too, first.
+const entries = (page: Page) =>
+  bar(page).locator("button[data-notebook-id]:not([data-built-in])");
 const addButton = (page: Page) =>
   bar(page).getByRole("button", { name: "Add notebook", exact: true });
 const ALPHABETICAL = [
@@ -124,10 +127,11 @@ test("choosing a notebook in the Notebook bar shows only that notebook in the Ex
   // All four notebooks are in the bar, one entry each, alphabetically
   // (task U31b, U31a-D3), not in the order they were made (Gabapentin
   // first, Research last).
+  // Task U31g: after the built-in Quick questions notebook, always first.
   await expect(entries(page)).toHaveCount(4);
   expect(
     await bar(page).locator(".notebook-bar-name").allTextContents(),
-  ).toEqual(ALPHABETICAL);
+  ).toEqual(["Quick questions", ...ALPHABETICAL]);
 
   await barEntry(page, "Clinical Trials").click();
   await expect(barEntry(page, "Clinical Trials")).toHaveAttribute(
@@ -188,10 +192,11 @@ test("the Notebook bar works with the keyboard", async ({ page, context }) => {
   const lib = await seedLibrary(context, "u31a-keys");
   await openWorkspace(page);
 
-  // Task U31b (U31a-D3): alphabetical order.
+  // Task U31b (U31a-D3): alphabetical order, after the built-in Quick
+  // questions notebook (task U31g, part 12).
   const names = await bar(page).locator(".notebook-bar-name").allTextContents();
-  expect(names).toEqual(ALPHABETICAL);
-  const [first, second, third, last] = names;
+  expect(names).toEqual(["Quick questions", ...ALPHABETICAL]);
+  const [first, second, , third, last] = names;
 
   await barEntry(page, first).focus();
   await page.keyboard.press("ArrowDown");
@@ -281,7 +286,7 @@ test("the + at the foot of the Notebook bar makes a notebook as New Notebook doe
   await expect(entries(page)).toHaveCount(5);
   expect(
     await bar(page).locator(".notebook-bar-name").allTextContents(),
-  ).toEqual(["beta blockers", ...ALPHABETICAL]);
+  ).toEqual(["Quick questions", "beta blockers", ...ALPHABETICAL]);
   await expect(barEntry(page, "beta blockers")).toHaveAttribute(
     "aria-current",
     "true",
@@ -366,7 +371,8 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(bar(page).locator('svg[data-book="selected"]')).toHaveCount(
         1,
       );
-      await expect(bar(page).locator('svg[data-book="other"]')).toHaveCount(3);
+      // Three of the user's notebooks and the built-in Quick questions.
+      await expect(bar(page).locator('svg[data-book="other"]')).toHaveCount(4);
 
       const folder = process.env.NOTEBOOK_BAR_SHOTS;
       if (folder) {

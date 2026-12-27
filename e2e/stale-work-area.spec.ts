@@ -222,6 +222,12 @@ async function titleLineShowsOpenName(page: Page) {
     );
 }
 
+// Task U31g: tree rows other than the built-in Quick questions notebook's.
+const ownTreeItems = (page: Page) =>
+  page
+    .getByRole("treeitem")
+    .filter({ hasNot: page.getByRole("heading", { name: "Quick questions" }) });
+
 async function expectWorkAreaCleared(page: Page, message: string) {
   const header = page.locator("header[data-switch-ms]");
   await expect(page.getByText(message)).toBeVisible({ timeout: 15_000 });
@@ -260,7 +266,9 @@ test("notebook deleted in another tab: the work area clears, says so, and keeps 
   });
   await returnToPage(page);
 
-  await expect(page.getByRole("treeitem")).toHaveCount(0, { timeout: 15_000 });
+  // Task U31g: only the built-in Quick questions notebook (part 12) is
+  // left, and the Explorer shows it.
+  await expect(ownTreeItems(page)).toHaveCount(0, { timeout: 15_000 });
   await expectWorkAreaCleared(page, DISCUSSION_GONE);
   // Task 91: no notebook is left.
   await expect(
@@ -290,7 +298,8 @@ test("notebook deleted in another tab: the work area clears, says so, and keeps 
   const { count: notebooks } = await admin
     .from("notebooks")
     .select("*", { count: "exact", head: true })
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .eq("is_system", false);
   const { count: discussions } = await admin
     .from("discussions")
     .select("*", { count: "exact", head: true })
@@ -368,7 +377,7 @@ test("a selected notebook with no discussion open, deleted in another tab, says 
   await returnToPage(page);
 
   await expect(page.getByText(NOTEBOOK_GONE)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("treeitem")).toHaveCount(0);
+  await expect(ownTreeItems(page)).toHaveCount(0);
   await expect(
     page.getByText(HINT_NO_NOTEBOOKS, { exact: true }),
   ).toBeVisible();

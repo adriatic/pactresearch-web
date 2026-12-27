@@ -1,3 +1,5 @@
+import { isQuickQuestionsNotebook } from "./quickQuestions";
+
 // Task U31a (pact-web redesign, first prototype). Pure helpers for area 10,
 // the Notebook bar, and area 10.1, each notebook's book icon. Area names and
 // numbers are those of Claude.ai's design article "pact-web redesign".
@@ -45,8 +47,15 @@ export function resolveCurrentNotebookId(
 // alphabetically by name, ignoring letter case. A notebook with no name
 // sorts under the name it is shown with, "Untitled notebook"; equal names
 // keep a stable order by id.
+// Task U31g (part 12): the built-in Quick questions notebook comes first,
+// whatever its name; the user's own notebooks follow by name.
 export function sortForNotebookBar<
-  T extends { id: string; name: string | null },
+  T extends {
+    id: string;
+    name: string | null;
+    is_system?: boolean | null;
+    category?: string | null;
+  },
 >(notebooks: readonly T[]): T[] {
   const collator = new Intl.Collator(undefined, {
     sensitivity: "base",
@@ -54,10 +63,13 @@ export function sortForNotebookBar<
   });
   return [...notebooks].sort(
     (a, b) =>
+      Number(isQuickQuestionsNotebook(b)) -
+        Number(isQuickQuestionsNotebook(a)) ||
       collator.compare(
         a.name || "Untitled notebook",
         b.name || "Untitled notebook",
-      ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      ) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 }
 

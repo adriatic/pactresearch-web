@@ -1,6 +1,8 @@
 "use client";
 
 import { ViewBar, type ContextAdvice } from "./ViewBar";
+import { CopyToNotebookDialog, type CopyTarget } from "./CopyToNotebookDialog";
+import { isQuickQuestionsNotebook } from "@/lib/quickQuestions";
 import { useHistoryPlan } from "./useHistoryPlan";
 import type { ContextChoice } from "@/lib/historyPlan";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -14,6 +16,7 @@ import { NotebookBar, type NotebookBarEntry } from "./NotebookBar";
 import {
   readRememberedNotebookId,
   rememberNotebookId,
+  sortForNotebookBar,
 } from "@/lib/notebookBar";
 import { Composer } from "./Composer";
 import { ComposerSplit } from "./ComposerSplit";
@@ -544,14 +547,75 @@ export function Workspace({
   function runWithChoice() {
     const discussionId = activeDiscussionId;
     const before = completedTurns.at(-1)?.id ?? null;
+    const quick = openIsQuick;
     setShowNewest(null);
     void execution.run(contextChoice).then((succeeded) => {
       if (succeeded) {
         setContextChoice(undefined);
         setContextAdvice(null);
         if (discussionId) setShowNewest({ discussionId, before });
+        // Task U31g (12-D1): a quick question is named after its prompt.
+        if (quick && discussionId) void nameQuickQuestion(discussionId);
       }
     });
+  }
+
+  async function nameQuickQuestion(discussionId: string) {
+    try {
+      const response = await fetch("/api/quick-questions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "name", discussionId }),
+      });
+      if (!response.ok) return;
+      const { name } = (await response.json()) as { name: string };
+      handleDiscussionRenamed(discussionId, name);
+      setDiscussionListRefetchToken((t) => t + 1);
+    } catch {
+      // The quick question keeps its "New quick question" name.
+    }
+  }
+
+  // Task U31g (12-D1): a new quick question, opened with an empty
+  // Composer that has the keyboard.
+  const [quickError, setQuickError] = useState<string | null>(null);
+  // While one is being made, the buttons are off: the keyboard is still on
+  // the button until the new quick question's Composer takes it, and a
+  // space typed in that moment would press it again.
+  const [quickBusy, setQuickBusy] = useState(false);
+  const quickInFlight = useRef(false);
+  async function newQuickQuestion() {
+    if (quickInFlight.current) return;
+    quickInFlight.current = true;
+    setQuickBusy(true);
+    setQuickError(null);
+    try {
+      const response = await fetch("/api/quick-questions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "new" }),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        id?: string;
+        notebook_id?: string;
+        error?: string;
+      };
+      if (!response.ok || !body.id || !body.notebook_id) {
+        setQuickError(
+          body.error ?? "A new quick question could not be started.",
+        );
+        return;
+      }
+      handleDiscussionCreated(body.id);
+      setSelectedNotebookId(body.notebook_id);
+      chooseNotebook(body.notebook_id);
+      setComposerFocusToken((t) => t + 1);
+    } catch {
+      setQuickError("A new quick question could not be started. Try again.");
+    } finally {
+      quickInFlight.current = false;
+      setQuickBusy(false);
+    }
   }
 
   function handleContinue(responseText: string) {
@@ -574,6 +638,22 @@ export function Workspace({
   const completedTurns = execution.history.filter(
     (e) => (e.prompt_text ?? "").trim() && (e.response ?? "").trim(),
   );
+  // Task U31g (design part 12): the built-in Quick questions notebook. A
+  // quick question takes one prompt (12-D3): once answered it has no Run,
+  // no Continue and no "Ask about this answer only", and Quick questions
+  // takes no part in part 11 (12-D4): no View bar.
+  const quickNotebookId =
+    barNotebooks?.find((n) => isQuickQuestionsNotebook(n))?.id ?? null;
+  const openIsQuick =
+    !!activeDiscussionId &&
+    execution.notebookId !== null &&
+    execution.notebookId === quickNotebookId;
+  const quickAnswered = openIsQuick && completedTurns.length > 0;
+  const ownNotebooks = sortForNotebookBar(
+    (barNotebooks ?? []).filter((n) => !isQuickQuestionsNotebook(n)),
+  );
+  const [copyTarget, setCopyTarget] = useState<CopyTarget | null>(null);
+
   // Task U31f (U31e-D1): once the Run's answer is in the history, show it
   // at the top of the Transcript and mark its line. Derived during render
   // (not in an effect) as React asks; the scroll itself is the layout
@@ -625,7 +705,9 @@ export function Workspace({
     return () => observer.disconnect();
   }, []);
   const moved = movedIntoMore(topBarWidth);
-  const settingsDisabled = !activeDiscussionId || !execution.notebookId;
+  // Task U31g: Quick questions has no Settings (no system prompt).
+  const settingsDisabled =
+    !activeDiscussionId || !execution.notebookId || openIsQuick;
 
   const canRun =
     !execution.loading &&
@@ -633,7 +715,8 @@ export function Workspace({
     // where the dropdown says.
     !llm.saving &&
     !!activeDiscussionId &&
-    !isEmptyDoc(execution.content);
+    !isEmptyDoc(execution.content) &&
+    !quickAnswered;
 
   return (
     <>
@@ -652,6 +735,16 @@ export function Workspace({
           if (notebookId) holdRefineDraft(notebookId, text, onlyIf);
         }}
         onOpenKeys={openAccountKeys}
+      />
+      <CopyToNotebookDialog
+        target={copyTarget}
+        notebooks={ownNotebooks}
+        onCancel={() => setCopyTarget(null)}
+        onCopied={() => setDiscussionListRefetchToken((t) => t + 1)}
+        onOpen={(result) => {
+          setCopyTarget(null);
+          handleDiscussionSelected(result.discussionId, result.notebookId);
+        }}
       />
       <NewNotebookDialog
         open={showNewNotebook}
@@ -738,6 +831,11 @@ export function Workspace({
                     onOpenItemGone={handleOpenItemGone}
                     onNotebookCountChange={setNotebookCount}
                     chosenNotebookId={chosenNotebookId}
+                    onNewQuickQuestion={() => void newQuickQuestion()}
+                    quickBusy={quickBusy}
+                    onCopyToNotebook={(discussionId, name) =>
+                      setCopyTarget({ discussionId, name })
+                    }
                     onNotebooksChange={(notebooks, current) => {
                       setBarNotebooks(notebooks);
                       setCurrentNotebookId(current);
@@ -983,6 +1081,35 @@ export function Workspace({
                   onDismiss={execution.dismissExecutionError}
                 />
               )}
+              {/* Task U31g (12-D3): an answered quick question takes no
+                  more prompts; the way on is a new one. */}
+              {quickAnswered && !execution.loading && (
+                <div
+                  className="quick-answered"
+                  data-quick-answered
+                  role="status"
+                >
+                  <span>
+                    This quick question has its answer. A quick question takes
+                    one prompt.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={quickBusy}
+                    onClick={() => void newQuickQuestion()}
+                  >
+                    + New quick question
+                  </button>
+                </div>
+              )}
+              {quickError && (
+                <p
+                  role="alert"
+                  style={{ color: "var(--danger)", margin: "4px 12px" }}
+                >
+                  {quickError}
+                </p>
+              )}
               {/* Task U20a: the composer and the discussion content, with a
               drag handle between them (ComposerSplit). The composer is as
               tall as its prompt, up to a cap, until the handle is dragged;
@@ -1022,22 +1149,24 @@ export function Workspace({
                   >
                     {/* Task U31d (design part 11): the View bar, between
                         the Composer and the Transcript. */}
-                    <ViewBar
-                      open={contextOpen}
-                      onOpenChange={setContextOpen}
-                      turns={completedTurns}
-                      choice={contextChoice}
-                      onChoiceChange={setContextChoice}
-                      plan={historyPlan}
-                      discussionId={activeDiscussionId}
-                      promptText={docToPlainText(execution.content)}
-                      advice={contextAdvice}
-                      onAdvice={setContextAdvice}
-                      onOpenKeys={openAccountKeys}
-                      runDisabled={execution.loading}
-                      shownId={shownTurnId}
-                      onShowTurn={showTurn}
-                    />
+                    {!openIsQuick && (
+                      <ViewBar
+                        open={contextOpen}
+                        onOpenChange={setContextOpen}
+                        turns={completedTurns}
+                        choice={contextChoice}
+                        onChoiceChange={setContextChoice}
+                        plan={historyPlan}
+                        discussionId={activeDiscussionId}
+                        promptText={docToPlainText(execution.content)}
+                        advice={contextAdvice}
+                        onAdvice={setContextAdvice}
+                        onOpenKeys={openAccountKeys}
+                        runDisabled={execution.loading}
+                        shownId={shownTurnId}
+                        onShowTurn={showTurn}
+                      />
+                    )}
                     <div ref={transcriptBox} style={{ flex: 1, minHeight: 0 }}>
                       <TouchScroll>
                         <DiscussionContent
@@ -1052,8 +1181,8 @@ export function Workspace({
                           // status dot -- task 42 Part C reuses it rather than
                           // introducing a third source of truth for "is it running".
                           isRunning={execution.loading}
-                          onContinue={handleContinue}
-                          onAskAbout={handleAskAbout}
+                          onContinue={openIsQuick ? undefined : handleContinue}
+                          onAskAbout={openIsQuick ? undefined : handleAskAbout}
                           // Task D17k: a refused key is shown above the
                           // composer instead (RunKeyError), not here too.
                           executionError={

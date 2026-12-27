@@ -2,6 +2,28 @@ import { createClient } from "@/utils/supabase/server";
 import { withRouteErrorHandling } from "@/lib/withRouteErrorHandling";
 import { removePromptImagesForDiscussion } from "@/lib/promptImagesCleanup";
 import { NOTEBOOK_GONE } from "@/lib/goneMessages";
+import {
+  BUILT_IN_NOT_CHANGED,
+  BUILT_IN_NOT_DELETED,
+  isQuickQuestionsNotebook,
+} from "@/lib/quickQuestions";
+
+// Task U31g (design part 12): the built-in Quick questions notebook is
+// never deleted, renamed or given a system prompt. The page offers none
+// of those for it; these refusals stop a request made some other way.
+
+async function isBuiltIn(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  id: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("notebooks")
+    .select("is_system, category")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return isQuickQuestionsNotebook(data);
+}
 
 // "Samples" was cut from pact-web entirely (see 3.13) — not a valid category
 // here even though the old pact-mac dialog offered it.
@@ -93,6 +115,10 @@ async function handleDelete(request: Request) {
   // longer exists, and its output is silently discarded once it resolves.
   // Reuses the exact staleness threshold try_acquire_execution_lock uses
   // (execution_lock_stale_after()), not a separately invented one.
+  if (await isBuiltIn(supabase, id)) {
+    return Response.json({ error: BUILT_IN_NOT_DELETED }, { status: 403 });
+  }
+
   const { data: blockingDiscussionId, error: lockCheckError } =
     await supabase.rpc("notebook_active_execution_lock_discussion_id", {
       p_notebook_id: id,
@@ -288,6 +314,10 @@ async function handlePatch(request: Request) {
   // Session-scoped client + RLS: this can only ever update a notebook the
   // caller owns — an empty result covers both "doesn't exist" and "isn't
   // yours", same non-distinguishing 404 pattern as PATCH /api/discussions.
+  if (await isBuiltIn(supabase, id)) {
+    return Response.json({ error: BUILT_IN_NOT_CHANGED }, { status: 403 });
+  }
+
   const { data: updated, error } = await supabase
     .from("notebooks")
     .update(update)

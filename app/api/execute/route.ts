@@ -1,3 +1,9 @@
+import {
+  QUICK_QUESTION_ANSWERED,
+  QUICK_QUESTION_ANSWERED_CODE,
+  isQuickQuestionsNotebook,
+  type NotebookMarks,
+} from "@/lib/quickQuestions";
 import { createClient } from "@/utils/supabase/server";
 import { withRouteErrorHandling } from "@/lib/withRouteErrorHandling";
 import { promptContentToAnthropicBlocks } from "@/lib/promptContentToAnthropicBlocks";
@@ -150,6 +156,36 @@ async function handlePost(request: Request) {
       { error: "promptContent is required and must not be empty." },
       { status: 400 },
     );
+  }
+
+  // Task U31g (12-D3): a quick question takes one prompt. Once it has
+  // its answer, a second Run there is refused, before the lock and before
+  // any LLM call; the page offers no Run there either.
+  {
+    const { data: row, error: rowError } = await supabase
+      .from("discussions")
+      .select("notebooks(is_system, category)")
+      .eq("id", discussionId)
+      .maybeSingle();
+    if (rowError) throw rowError;
+    const notebook = row?.notebooks as unknown as NotebookMarks | null;
+    if (isQuickQuestionsNotebook(notebook)) {
+      const { count, error: countError } = await supabase
+        .from("responses")
+        .select("id", { count: "exact", head: true })
+        .eq("discussion_id", discussionId)
+        .not("response", "is", null);
+      if (countError) throw countError;
+      if ((count ?? 0) > 0) {
+        return Response.json(
+          {
+            error: QUICK_QUESTION_ANSWERED,
+            code: QUICK_QUESTION_ANSWERED_CODE,
+          },
+          { status: 409 },
+        );
+      }
+    }
   }
 
   // The durable, plain-text record for everything that still reads

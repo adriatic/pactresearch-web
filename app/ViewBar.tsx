@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { countDocImages } from "@/lib/historyBudget";
 import type { ContextChoice } from "@/lib/historyPlan";
 import type { RichContent } from "@/lib/richContent";
@@ -208,6 +208,21 @@ export function ViewBar({
       setAsking(false);
     }
   }
+
+  // Task U31g (U31f-D1 b): the marked line is kept in sight inside the
+  // Context view's own scrolling list -- after a Run marks the newest
+  // answer, and whenever the view opens with a line marked. Only the list
+  // scrolls, never the page; a line already in sight does not move it.
+  useEffect(() => {
+    if (!open || !shownId) return;
+    const row = showButtons.current.get(shownId)?.closest("li");
+    const list = row?.closest<HTMLElement>("[data-context-list]");
+    if (!row || !list) return;
+    const r = row.getBoundingClientRect();
+    const l = list.getBoundingClientRect();
+    if (r.top < l.top) list.scrollTop -= l.top - r.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+  }, [open, shownId, turns.length]);
 
   function show(turnId: string) {
     onShowTurn(turnId);

@@ -365,8 +365,10 @@ test("Refine works while a run is streaming, takes no run lock, and writes nothi
   expect(refineDuringLock.body.code).toBe("missing_anthropic_key");
 
   // Nothing was written: still the one notebook, its prompt unset.
+  // (Task U31g: besides the built-in Quick questions notebook, part 12.)
   const { data: notebooks } = await client
     .from("notebooks")
-    .select("name, system_prompt");
+    .select("name, system_prompt")
+    .eq("is_system", false);
   expect(notebooks).toEqual([{ name: notebookName, system_prompt: null }]);
 });
