@@ -592,10 +592,13 @@ test("P7-F1: switching between two quick questions takes one request's time, wit
   }
   console.log(`P7-F1 switch times at ${LATENCY} ms a request: ${times}`);
   expect(saves).toEqual([]);
-  // One request (500 ms) and drawing it; two requests would be 1000 ms.
+  // Two requests one after the other, each held LATENCY, cannot finish
+  // in under 2 x LATENCY, so this fails for sure if a second request is
+  // back in the way. One request and drawing it: about 600 ms locally,
+  // about 790 ms on CI's runner.
   const sorted = [...times].sort((a, b) => a - b);
   const median = (sorted[1] + sorted[2]) / 2;
-  expect(median).toBeLessThan(LATENCY * 1.8);
+  expect(median).toBeLessThan(LATENCY * 2);
 });
 
 test("12-D2: Copy to notebook into an existing notebook and into a new one; the copy has the turn and its note, the quick question stays", async ({
