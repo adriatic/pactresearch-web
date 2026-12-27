@@ -244,6 +244,30 @@ export function useDiscussionExecution(discussionId: string | null) {
   // distinguish, and doesn't need to.
   const pendingSaveRef = useRef<Promise<unknown> | null>(null);
 
+  // Task U31h (finding P7-F1). What a discussion shows when nothing has
+  // been typed into it since it was loaded or last saved: the content its
+  // load put in the Composer, or the content a save wrote. A switch away
+  // whose content still equals this has nothing to save, so it skips the
+  // draft PATCH it used to await before loading the next discussion --
+  // one whole request off every such switch (measured: about half of a
+  // switch's time locally). Keyed by discussion, so content belonging to
+  // another discussion never counts as unchanged.
+  const unchangedRef = useRef<{ id: string; json: string } | null>(null);
+  function noteUnchanged(targetDiscussionId: string, value: RichContent) {
+    unchangedRef.current = {
+      id: targetDiscussionId,
+      json: JSON.stringify(value),
+    };
+  }
+  function isUnchanged(targetDiscussionId: string, value: RichContent) {
+    const known = unchangedRef.current;
+    return (
+      known !== null &&
+      known.id === targetDiscussionId &&
+      known.json === JSON.stringify(value)
+    );
+  }
+
   // The one and only place a PATCH /api/discussions draft-save request is
   // ever issued — called from four places (see saveContent's own call
   // sites below): the switch-away effect, the debounce timer firing, an
@@ -260,6 +284,18 @@ export function useDiscussionExecution(discussionId: string | null) {
       }),
     });
     pendingSaveRef.current = savePromise;
+    savePromise
+      .then((response) => {
+        // Written inline, not through noteUnchanged: saveContent then
+        // calls no other function of this hook, which keeps the switch
+        // effect's dependency list (below) complete for the linter.
+        if (response.ok)
+          unchangedRef.current = {
+            id: targetDiscussionId,
+            json: JSON.stringify(targetContent),
+          };
+      })
+      .catch(() => {});
     return savePromise;
   }
 
@@ -368,7 +404,8 @@ export function useDiscussionExecution(discussionId: string | null) {
       if (
         outgoingDiscussionId &&
         outgoingDiscussionId !== discussionId &&
-        outgoingContentIsValid
+        outgoingContentIsValid &&
+        !isUnchanged(outgoingDiscussionId, outgoingContent)
       ) {
         await saveContent(outgoingDiscussionId, outgoingContent);
       } else if (pendingSaveRef.current) {
@@ -505,6 +542,9 @@ export function useDiscussionExecution(discussionId: string | null) {
       if (!alreadyOwnedByThisDiscussion && !wouldDiscardRealContentForNothing) {
         setContentState(resolvedContent);
         setContentVersion((v) => v + 1);
+        // Reloading this discussion would show the same again, so leaving
+        // it untouched needs no save (Task U31h, P7-F1).
+        noteUnchanged(discussionId, resolvedContent);
       }
       setDiscussionName(loadedDiscussion?.name ?? null);
       setNotebookId(loadedDiscussion?.notebook_id ?? null);

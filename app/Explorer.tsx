@@ -667,9 +667,15 @@ export function Explorer({
             : notebooks.map((n) => n.id);
         const isNotebook = notebooks.some((n) => n.id === itemId);
         if (!isNotebook) return [];
-        const childDiscussionIds = discussions
-          .filter((d) => d.notebook_id === itemId)
-          .map((d) => d.id);
+        // The API lists discussions oldest first. Task U31h (U31g-D3 b):
+        // in Quick questions only, the newest comes first, right under
+        // "+ New quick question"; every other notebook keeps oldest first.
+        const inOrder = discussions.filter((d) => d.notebook_id === itemId);
+        const childDiscussionIds = (
+          isQuickQuestionsNotebook(notebooks.find((n) => n.id === itemId))
+            ? inOrder.reverse()
+            : inOrder
+        ).map((d) => d.id);
         // A notebook with zero discussions still gets a row — a synthetic
         // placeholder child rather than an empty children array, since
         // this data model has no other way to render "No discussions

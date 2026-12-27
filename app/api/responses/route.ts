@@ -37,8 +37,18 @@ async function handleGet(request: Request) {
   // belonging to another user is indistinguishable here from one that
   // doesn't exist at all — both are just "not found" from this caller's
   // perspective. Same pattern as POST /api/discussions' notebook check.
-  const { data: discussion, error: discussionError } =
-    await tracer.startActiveSpan("existence-check", async (span) => {
+  //
+  // Task U31h (finding P7-F1): the existence check and the responses
+  // select run side by side, not one after the other -- every discussion
+  // switch waits for this route, and on a hosted database each query is
+  // a network round trip. RLS limits both queries alike, so running the
+  // select first can never reveal another user's rows: a discussion the
+  // caller cannot see yields no responses and the 404 below.
+  const [
+    { data: discussion, error: discussionError },
+    { data: responses, error },
+  ] = await Promise.all([
+    tracer.startActiveSpan("existence-check", async (span) => {
       try {
         return await supabase
           .from("discussions")
@@ -48,19 +58,8 @@ async function handleGet(request: Request) {
       } finally {
         span.end();
       }
-    });
-
-  if (discussionError) {
-    throw discussionError;
-  }
-
-  if (!discussion) {
-    return Response.json({ error: "Discussion not found." }, { status: 404 });
-  }
-
-  const { data: responses, error } = await tracer.startActiveSpan(
-    "responses-select",
-    async (span) => {
+    }),
+    tracer.startActiveSpan("responses-select", async (span) => {
       try {
         return await supabase
           .from("responses")
@@ -70,8 +69,16 @@ async function handleGet(request: Request) {
       } finally {
         span.end();
       }
-    },
-  );
+    }),
+  ]);
+
+  if (discussionError) {
+    throw discussionError;
+  }
+
+  if (!discussion) {
+    return Response.json({ error: "Discussion not found." }, { status: 404 });
+  }
 
   if (error) {
     throw error;

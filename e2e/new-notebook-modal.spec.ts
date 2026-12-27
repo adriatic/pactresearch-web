@@ -238,9 +238,17 @@ test("the modal is reusable: creating twice in a row works", async ({
     await expect(dialog).toBeHidden({ timeout: 15_000 });
   }
 
-  await expect(
-    page.getByRole("treeitem", { name: `E2E repeat 1 ${suffix}` }),
-  ).toBeVisible();
+  // Task U31h: both in the Notebook bar (10). Since U31a the Explorer
+  // shows only the current notebook, so "repeat 1" was in the tree only
+  // until it moved on to "repeat 2" -- a race that failed once under the
+  // full suite's load. The bar lists every notebook; the Explorer shows
+  // the newest, which is current.
+  const bar = page.getByRole("navigation", { name: "Notebooks" });
+  for (const n of [1, 2]) {
+    await expect(
+      bar.getByRole("button", { name: `E2E repeat ${n} ${suffix}` }),
+    ).toBeVisible();
+  }
   await expect(
     page.getByRole("treeitem", { name: `E2E repeat 2 ${suffix}` }),
   ).toBeVisible();

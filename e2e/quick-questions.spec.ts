@@ -22,7 +22,7 @@ import {
 // whole chain: page, /api/quick-questions, /api/execute and the model --
 // a local stand-in on a port carried in the stored key, never a real LLM.
 // The stand-in answers "Answer to: <the prompt>", and records what it was
-// sent. U31G_SHOTS names a folder for the report's screenshots.
+// sent. U31H_SHOTS names a folder for the report's screenshots.
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
@@ -190,6 +190,49 @@ test("3-D3: discussion names are a step smaller than the notebook's, bold when o
   await expect(name).toHaveText(long);
 });
 
+// Task U31h, 3-D4: in P7 (0.875) the open discussion's bold "Gabapentin"
+// ended where the notebook's "Gabapentin" did. At about 0.8 the bold word
+// is visibly narrower: measured on the rendered text, not the CSS.
+test("3-D4: a word in the open (bold) discussion name is visibly narrower than the same word on the Notebook row", async ({
+  page,
+  context,
+}) => {
+  const seeded = await seed(page, context, {
+    discussionName: "Gabapentin function",
+    key: false,
+  });
+  const notebookName = page
+    .getByRole("treeitem", { name: seeded.notebookName, exact: true })
+    .locator("h3");
+  const name = discussionRow(page, "Gabapentin function").locator(
+    "[data-discussion-name]",
+  );
+  expect(
+    await name.evaluate((el) => Number(getComputedStyle(el).fontWeight)),
+  ).toBeGreaterThanOrEqual(700);
+  const wordWidth = (l: typeof name) =>
+    l.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node && !node.textContent!.startsWith("Gabapentin"))
+        node = walker.nextNode();
+      if (!node) throw new Error("no Gabapentin text");
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, "Gabapentin".length);
+      return range.getBoundingClientRect().width;
+    });
+  const inDiscussion = await wordWidth(name);
+  const inNotebook = await wordWidth(notebookName);
+  console.log(
+    `3-D4 "Gabapentin": ${inDiscussion.toFixed(1)} px in the discussion, ${inNotebook.toFixed(1)} px in the notebook`,
+  );
+  // Visibly narrower: at most 92% of the notebook's word (P7: about 100%).
+  expect(inDiscussion / inNotebook).toBeLessThanOrEqual(0.92);
+  // Not as small as Nik's scaled screenshot: still at least 70%.
+  expect(inDiscussion / inNotebook).toBeGreaterThanOrEqual(0.7);
+});
+
 test("12-D1: Quick questions is first in the Notebook bar, with QQ on its book, no Settings, no Rename and no Delete", async ({
   page,
   context,
@@ -266,7 +309,11 @@ test("12-D3 and 12-D4: a quick question takes one prompt, sent with no system pr
   await expect(discussionRow(page, prompt)).toHaveCount(1);
   // One prompt, one answer: no Run, no Continue, no Ask about.
   await expect(page.locator("[data-quick-answered]")).toBeVisible();
-  await replaceComposerText(page.getByLabel("Prompt"), "A follow-up?");
+  // U31h (U31g-D4 b): its prompt stays, read-only.
+  await expect(page.getByLabel("Prompt")).toHaveAttribute(
+    "contenteditable",
+    "false",
+  );
   await expect(runButton(page)).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(
@@ -350,6 +397,205 @@ test("12-D1: keys pressed at once after New quick question start no second one",
   await expect(
     page.getByRole("treeitem", { name: /^New quick question/ }),
   ).toHaveCount(1);
+});
+
+// Task U31h. Answered quick questions written straight into the local
+// database (the local stack's own service key, as every seed here),
+// oldest first: a minute apart, so their order is certain.
+async function seedAnsweredQuick(seeded: Seeded, prompts: string[]) {
+  const { data: qq } = await seeded.admin
+    .from("notebooks")
+    .select("id")
+    .eq("user_id", seeded.userId)
+    .eq("is_system", true)
+    .single();
+  for (const [i, prompt] of prompts.entries()) {
+    const at = new Date(Date.UTC(2026, 11, 26, 9, i)).toISOString();
+    const { data } = await seeded.admin
+      .from("discussions")
+      .insert({
+        notebook_id: qq!.id,
+        user_id: seeded.userId,
+        name: prompt,
+        created_at: at,
+      })
+      .select("id")
+      .single();
+    await seeded.admin.from("responses").insert({
+      discussion_id: data!.id,
+      user_id: seeded.userId,
+      prompt_text: prompt,
+      response: `Answer to: ${prompt}`,
+      model: "m",
+      resolved_model: "claude-e2e-mock",
+      cell_type: "assistant",
+      created_at: at,
+    });
+  }
+}
+
+const discussionNamesInExplorer = (page: Page) =>
+  page.locator("[data-discussion-name]").allTextContents();
+
+test("U31g-D3 (b): quick questions are listed newest first, under + New quick question; an ordinary notebook keeps oldest first", async ({
+  page,
+  context,
+}) => {
+  const seeded = await seed(page, context, {
+    discussionName: "First discussion",
+    key: false,
+  });
+  await seeded.admin.from("discussions").insert({
+    notebook_id: seeded.notebookId,
+    user_id: seeded.userId,
+    name: "Second discussion",
+    created_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  await seedAnsweredQuick(seeded, [
+    "Oldest quick",
+    "Middle quick",
+    "Newest quick",
+  ]);
+  await page.reload();
+  await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+
+  await openQuickQuestions(page);
+  await expect
+    .poll(() => discussionNamesInExplorer(page))
+    .toEqual(["Newest quick", "Middle quick", "Oldest quick"]);
+  // The button sits above the list.
+  const button = await page.locator("[data-new-quick-question]").boundingBox();
+  const first = await discussionRow(page, "Newest quick").boundingBox();
+  expect(button!.y).toBeLessThan(first!.y);
+
+  // A new quick question goes to the top, too.
+  await page.locator("[data-new-quick-question]").click();
+  await expect(header(page)).toContainText("New quick question");
+  await expect
+    .poll(async () => (await discussionNamesInExplorer(page))[0])
+    .toBe("New quick question");
+
+  // Every other notebook: oldest first, as before.
+  await bar(page)
+    .getByRole("button", { name: seeded.notebookName, exact: true })
+    .click();
+  await expect
+    .poll(() => discussionNamesInExplorer(page))
+    .toEqual(["First discussion", "Second discussion"]);
+});
+
+test("U31g-D4 (b): an answered quick question's Composer is read-only and does not look editable; a new one is editable", async ({
+  page,
+  context,
+}) => {
+  const seeded = await seed(page, context, { key: false });
+  await seedAnsweredQuick(seeded, ["Is gabapentin a controlled substance?"]);
+  await page.reload();
+  await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+  await openQuickQuestions(page);
+  const prompt = "Is gabapentin a controlled substance?";
+  await discussionRow(page, prompt).click();
+  await expect(page.locator("[data-quick-answered]")).toBeVisible();
+
+  const box = page.getByLabel("Prompt");
+  await expect(box).toHaveText(prompt);
+  await expect(box).toHaveAttribute("contenteditable", "false");
+  await expect(box).toHaveAttribute("aria-readonly", "true");
+  // It does not look editable: no frame, the notice's quiet background.
+  const frame = page.locator('[data-read-only="true"]');
+  await expect(frame).toHaveCount(1);
+  const look = await frame.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { border: s.borderTopColor, background: s.backgroundColor };
+  });
+  expect(look.border).toBe("rgba(0, 0, 0, 0)");
+  expect(look.background).not.toBe("rgba(0, 0, 0, 0)");
+  // Typing changes nothing and saves nothing.
+  const saves: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url().includes("/api/discussions"))
+      saves.push(r.url());
+  });
+  await box.click();
+  await page.keyboard.type(" and more");
+  await page.keyboard.press("Backspace");
+  await expect(box).toHaveText(prompt);
+  await page.waitForTimeout(1_500);
+  expect(saves).toEqual([]);
+  await expect(runButton(page)).toBeDisabled();
+
+  // A new quick question: an ordinary, editable Composer.
+  await page.locator("[data-new-quick-question]").click();
+  await expect(header(page)).toContainText("New quick question");
+  await expect(box).toHaveAttribute("contenteditable", "true");
+  await expect(box).not.toHaveAttribute("aria-readonly", "true");
+  await expect(page.locator('[data-read-only="true"]')).toHaveCount(0);
+  await page.keyboard.type("Typed");
+  await expect(box).toHaveText("Typed");
+});
+
+// Task U31h, finding P7-F1. Every switch used to await a save of the
+// draft it left (a PATCH, even with nothing changed) before it loaded
+// the next discussion: two requests one after the other. Each request is
+// delayed here by LATENCY, as a hosted database's round trips would be,
+// so the check measures what Nik feels on the Preview: a switch must
+// take one request's time, not two. It fails if a second request is put
+// back in the switch's path.
+test("P7-F1: switching between two quick questions takes one request's time, with no draft save", async ({
+  page,
+  context,
+}) => {
+  test.skip(
+    test.info().project.name !== "chromium",
+    "timing measured in one browser",
+  );
+  const LATENCY = 500;
+  const seeded = await seed(page, context, { key: false });
+  await seedAnsweredQuick(seeded, ["Quick one", "Quick two"]);
+  await page.reload();
+  await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+  await openQuickQuestions(page);
+  await discussionRow(page, "Quick one").click();
+  await expect(page.getByText("Answer to: Quick one")).toBeVisible();
+
+  await page.route("**/api/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, LATENCY));
+    await route.continue();
+  });
+  const saves: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url().includes("/api/discussions"))
+      saves.push(r.url());
+  });
+  const times: number[] = [];
+  for (const name of ["Quick two", "Quick one", "Quick two", "Quick one"]) {
+    // From the click on the row to its answer on screen, in the page.
+    const ms = await page.evaluate(
+      ({ name, answer }) =>
+        new Promise<number>((resolve) => {
+          const row = [
+            ...document.querySelectorAll("[data-discussion-name]"),
+          ].find((el) => el.textContent === name) as HTMLElement;
+          const t0 = performance.now();
+          row.click();
+          const tick = () => {
+            if (document.body.innerText.includes(answer))
+              resolve(performance.now() - t0);
+            else requestAnimationFrame(tick);
+          };
+          tick();
+        }),
+      { name, answer: `Answer to: ${name}` },
+    );
+    times.push(Math.round(ms));
+    await page.waitForTimeout(300);
+  }
+  console.log(`P7-F1 switch times at ${LATENCY} ms a request: ${times}`);
+  expect(saves).toEqual([]);
+  // One request (500 ms) and drawing it; two requests would be 1000 ms.
+  const sorted = [...times].sort((a, b) => a - b);
+  const median = (sorted[1] + sorted[2]) / 2;
+  expect(median).toBeLessThan(LATENCY * 1.8);
 });
 
 test("12-D2: Copy to notebook into an existing notebook and into a new one; the copy has the turn and its note, the quick question stays", async ({
@@ -461,12 +707,12 @@ for (const scheme of ["light", "dark"] as const) {
     await discussionRow(page, "Gabapentin function").click();
     await expect(header(page)).toContainText("Gabapentin function");
 
-    const folder = process.env.U31G_SHOTS;
+    const folder = process.env.U31H_SHOTS;
     const save = async (name: string) => {
       if (!folder) return;
       mkdirSync(folder, { recursive: true });
       await page.screenshot({
-        path: path.join(folder, `p7-${name}-${scheme}.png`),
+        path: path.join(folder, `p8-${name}-${scheme}.png`),
       });
     };
     const expectReadable = async (

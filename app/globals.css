@@ -1093,8 +1093,9 @@ select.toolbar-select:disabled {
   }
 }
 
-/* Task U31g, 3-D3: discussion names on the Discussion rows (3) one step
-   smaller than the notebook's name on the Notebook row (2), bold when
+/* Task U31g, 3-D3, and U31h, 3-D4: discussion names on the Discussion
+   rows (3) at 0.8 of the notebook's name on the Notebook row (2), so a
+   word in the open (bold) name is visibly narrower there; bold when
    open (the row sets that), and cut with "…" at the Explorer's fixed
    width; the whole name is the row name's title, shown on hover. */
 .explorer-discussion-name {
@@ -1103,7 +1104,7 @@ select.toolbar-select:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.875em;
+  font-size: 0.8em;
 }
 
 /* Task U31g (part 12): "New quick question" at the top of Quick

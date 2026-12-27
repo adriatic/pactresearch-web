@@ -1137,6 +1137,9 @@ export function Workspace({
                     placeholderOverride={followUpHint}
                     focusToken={composerFocusToken}
                     onNaturalHeightChange={setComposerNaturalHeight}
+                    // Task U31h (U31g-D4 b): an answered quick question's
+                    // prompt shows, read-only.
+                    readOnly={quickAnswered}
                   />
                 }
                 response={
