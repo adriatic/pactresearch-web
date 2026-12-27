@@ -16,6 +16,13 @@ export async function answerLines(page: Page): Promise<Locator> {
     await page.locator('[data-view-tab="context"]').click();
   }
   await expect(panel).toBeVisible();
+  // Settled: the view's top line has its size, from the plan that loads
+  // just after the view opens. Before that the line can grow to two
+  // lines and move the Answer lines down, and a line that moves closes
+  // its menu.
+  await expect(panel.locator("[data-context-line]")).toContainText("size:", {
+    timeout: 15_000,
+  });
   return panel.locator("li[data-context-turn]");
 }
 

@@ -4,7 +4,11 @@ import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
-import { CONTINUE_ITEM, chooseFromAnswerLine } from "./answerLineMenuHelpers";
+import {
+  CONTINUE_ITEM,
+  answerLines,
+  chooseFromAnswerLine,
+} from "./answerLineMenuHelpers";
 import { openReportProblem } from "./topBarHelpers";
 
 // Task 71 Stage 1, the whole chain: browser -> /api/execute -> the model
@@ -225,6 +229,8 @@ async function ask(page: Page, question: string) {
   // As in Nik's steps: Continue empties the prompt box first. Task U31i
   // (11-D13): from the newest Answer line's menu.
   await chooseFromAnswerLine(page, "last", CONTINUE_ITEM);
+  const lines = await answerLines(page);
+  const before = await lines.count();
   await page.getByLabel("Prompt").fill(question);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/execute"), {
@@ -232,6 +238,12 @@ async function ask(page: Page, question: string) {
     }),
     page.getByRole("button", { name: "Run", exact: true }).click(),
   ]);
+  // The Run is over once its answer has its line and that line is marked
+  // as shown (U31e-D1), which scrolls the Context view to it. Waited for,
+  // so the next ask's menu does not open on a line that is about to move
+  // (a moving line closes its menu).
+  await expect(lines).toHaveCount(before + 1, { timeout: 30_000 });
+  await expect(lines.last()).toHaveAttribute("data-shown", "true");
 }
 
 const NOTE =
