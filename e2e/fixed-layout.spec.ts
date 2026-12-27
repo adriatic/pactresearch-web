@@ -125,7 +125,7 @@ test("the composer and Explorer sidebar stay fixed and visible when discussion c
   // exists), so its notebook auto-expands and its history — 15 long
   // response entries — loads without any manual selection.
   const composer = page.getByLabel("Prompt");
-  const runButton = page.getByRole("button", { name: "Run" });
+  const runButton = page.getByRole("button", { name: "Run", exact: true });
   const discussionLink = page.getByRole("treeitem", {
     name: discussionName,
   });
