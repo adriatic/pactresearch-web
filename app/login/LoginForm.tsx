@@ -18,13 +18,23 @@ export function LoginForm({ problem }: { problem: string | null }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Task U58: send what the box shows, not the state. An address typed
+    // before React took over the page (a slow connection, or a test that
+    // types at once) is in the box but never reached onChange, so the
+    // state was still "" and Supabase answered 400 "One of email or phone
+    // must be set", shown as "(error 400)".
+    const box = (e.currentTarget as HTMLFormElement).elements.namedItem(
+      "email",
+    );
+    const typed = box instanceof HTMLInputElement ? box.value : email;
+    if (typed !== email) setEmail(typed);
     setLoading(true);
 
     setSendError(null);
 
     const supabase = createClient();
     const { error } = await supabase.auth.signInWithOtp({
-      email,
+      email: typed,
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
@@ -105,6 +115,7 @@ export function LoginForm({ problem }: { problem: string | null }) {
       >
         <input
           type="email"
+          name="email"
           placeholder="your@email.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { requestSignInLink } from "./signInRequestHelpers";
 
 // Task 72 follow-up 2. PostHog must not start on the sign-in pages
 // (/login, /auth/confirm): /auth/confirm carries the one-time sign-in token
@@ -58,9 +59,7 @@ test("PostHog stays off on /login and /auth/confirm, and starts after sign-in wi
   const email = uniqueEmail();
 
   await page.goto("/login");
-  await page.getByPlaceholder("your@email.com").fill(email);
-  await page.getByRole("button", { name: "Send me a link" }).click();
-  await expect(page.getByText("Check your email")).toBeVisible();
+  await requestSignInLink(page, email);
   await page.waitForTimeout(2_000);
   expect(posthogRequests).toEqual([]);
 

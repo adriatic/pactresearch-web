@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
+import { requestSignInLink } from "./signInRequestHelpers";
 
 // Task 76 follow-up C1. New-form sign-in links (token_hash) land on
 // /auth/confirm, which shows a Sign in button; only the button spends the
@@ -30,9 +31,7 @@ const uniqueEmail = (label: string) =>
 // the email Supabase actually sent.
 async function requestLink(page: Page, email: string): Promise<string> {
   await page.goto("/login");
-  await page.getByPlaceholder("your@email.com").fill(email);
-  await page.getByRole("button", { name: "Send me a link" }).click();
-  await expect(page.getByText("Check your email")).toBeVisible();
+  await requestSignInLink(page, email);
   let link = "";
   await expect(async () => {
     const search = await (
