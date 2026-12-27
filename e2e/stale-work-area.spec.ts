@@ -451,3 +451,75 @@ test("an open Settings dialog closes with the deleted message and does not come 
   await page.waitForTimeout(1_500);
   await expect(dialogTitle).toHaveCount(0);
 });
+
+// Task U31h. A false "deleted" message, seen once in CI: a notebook made
+// while the tree's first load was still on its way. CI's trace shows the
+// first load's answer (sent before the notebook existed) arriving 15 ms
+// before "notebook created", on a slow runner: both were applied in one
+// render, too late for the refetch to cancel the old load, and the check
+// after it saw the new notebook selected and missing from the old list.
+// Network timing cannot force that render, so the page's own fetch is
+// wrapped: the first notebooks load is answered by the server, then held
+// (Create is pressed only after that, so the list it holds is truly from
+// before the notebook) until the notebook is made, and both answers are
+// handed over in the same moment -- one render.
+test("a notebook made while the tree's first load is on its way is not reported deleted", async ({
+  page,
+  context,
+}) => {
+  await seedAndSignIn(page, context, { emptyNotebook: true });
+  await page.addInitScript(() => {
+    const realFetch = window.fetch.bind(window);
+    let heldLoad: Promise<string> | null = null;
+    let handOver: ((value: void) => void) | null = null;
+    const madeNotebook = new Promise<void>((resolve) => (handOver = resolve));
+    const inMemory = (text: string, status: number) =>
+      new Response(text, {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        typeof input === "string" ? input : (input as Request).url,
+        location.href,
+      );
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname !== "/api/notebooks") return realFetch(input, init);
+      if (method === "GET" && heldLoad === null) {
+        heldLoad = realFetch(input, init).then((r) => r.text());
+        const text = await heldLoad;
+        (window as unknown as { heldLoadReady: boolean }).heldLoadReady = true;
+        await madeNotebook;
+        return inMemory(text, 200);
+      }
+      if (method === "POST") {
+        const made = await realFetch(input, init);
+        const text = await made.text();
+        // Hand both over in one go: the held load resolves first.
+        handOver!();
+        return inMemory(text, made.status);
+      }
+      return realFetch(input, init);
+    };
+  });
+  await page.reload();
+  await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+  const name = `E2E made during load ${Date.now()}`;
+  await page
+    .locator("header")
+    .getByRole("button", { name: "New Notebook" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "New notebook" });
+  await dialog.getByLabel("Name:").fill(name);
+  // The first load has its answer from before the notebook exists.
+  await page.waitForFunction(
+    () => (window as unknown as { heldLoadReady?: boolean }).heldLoadReady,
+  );
+  await dialog.getByRole("button", { name: "Create notebook" }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("treeitem", { name, exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText(NOTEBOOK_GONE)).toHaveCount(0);
+});

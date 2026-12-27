@@ -308,12 +308,32 @@ export function Explorer({
     };
   }, []);
 
+  // Task U31h. Which load the "still there?" check below may trust. Each
+  // load is numbered as it starts; a selection made in this tab (a
+  // notebook or discussion just created, a row picked) remembers the
+  // newest number at that moment. A load numbered no higher was sent
+  // before the selection existed, so it cannot say the selection is gone.
+  // Seen once in CI: the tree's first load, sent just before New Notebook
+  // created a notebook, arrived in the same render as "created" -- too
+  // late to be cancelled by the refetch, so the check saw the new notebook
+  // selected and missing from the old list, and said it was deleted in
+  // another tab. Declared before the load effect, so a selection and the
+  // refetch it starts in one render number that refetch as later.
+  const loadSeqRef = useRef(0);
+  const appliedLoadSeqRef = useRef(0);
+  const selectionSeqRef = useRef(0);
+  useEffect(() => {
+    selectionSeqRef.current = loadSeqRef.current;
+  }, [selectedNotebookId, activeDiscussionId]);
+
   useEffect(() => {
     let cancelled = false;
+    const seq = ++loadSeqRef.current;
 
     Promise.all([fetchNotebooks(), fetchDiscussions()]).then(
       ([notebooksBody, discussionsBody]) => {
         if (!cancelled) {
+          appliedLoadSeqRef.current = seq;
           setNotebooks(notebooksBody);
           setDiscussions(discussionsBody);
           setTreeLoadVersion((v) => v + 1);
@@ -393,6 +413,10 @@ export function Explorer({
     // A failed load (an error body, not a list) says nothing about what
     // exists, so it never counts as a deletion.
     if (!Array.isArray(discussions) || !Array.isArray(notebooks)) return;
+    // A load sent before the current selection was made says nothing
+    // about it (Task U31h, above); the refetch that selection started
+    // will check.
+    if (appliedLoadSeqRef.current <= selectionSeqRef.current) return;
     if (activeDiscussionId) {
       if (!discussions.some((d) => d.id === activeDiscussionId)) {
         onOpenItemGone("discussion");
