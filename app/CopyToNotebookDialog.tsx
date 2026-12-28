@@ -6,8 +6,9 @@ import { DialogFrame } from "./DialogFrame";
 // Task U31g (design part 12, 12-D2): "Copy to notebook…" from a quick
 // question's menu (3.1). Offers the user's own notebooks and "New
 // notebook…"; the copy becomes a new discussion there, named like the
-// quick question, its prompt and answer as the first turn, with a small
-// "From Quick questions" note on the answer. The quick question stays.
+// quick question, with its whole thread (task U31k: first question,
+// follow-ups and answers), a small "From Quick questions" note on each
+// answer. The quick question stays.
 //
 // After the copy the dialog says where it went and offers to open it, so
 // the user decides whether to leave Quick questions (U31g-D5).
@@ -132,8 +133,8 @@ export function CopyToNotebookDialog({
             }}
           >
             <strong>{target.name}</strong> becomes a new discussion in the
-            notebook you choose, with its prompt and answer as the first turn.
-            The quick question stays.
+            notebook you choose, with all its questions and answers. The quick
+            question stays.
           </p>
           <fieldset
             data-copy-choices

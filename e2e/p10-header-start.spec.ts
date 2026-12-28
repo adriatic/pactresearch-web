@@ -41,6 +41,8 @@ async function quickNotebookId(seeded: Seeded): Promise<string> {
   return data!.id as string;
 }
 
+// Task U31k (12-D15): with one answered turn, since Quick questions lists
+// no empty quick question and removes one when it opens.
 async function addQuickQuestion(seeded: Seeded, name: string) {
   const { data } = await seeded.admin
     .from("discussions")
@@ -51,6 +53,15 @@ async function addQuickQuestion(seeded: Seeded, name: string) {
     })
     .select("id")
     .single();
+  await seeded.admin.from("responses").insert({
+    discussion_id: data!.id,
+    user_id: seeded.userId,
+    prompt_text: name,
+    response: `Answer to: ${name}`,
+    model: "m",
+    resolved_model: "claude-e2e-mock",
+    cell_type: "assistant",
+  });
   return data!.id as string;
 }
 

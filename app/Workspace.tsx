@@ -20,7 +20,11 @@ import {
   rememberStart,
   resolveStart,
 } from "@/lib/startNotebook";
-import { Composer, QUICK_QUESTION_HINT_LEAD } from "./Composer";
+import {
+  Composer,
+  QUICK_FOLLOW_UP_HINT_LEAD,
+  QUICK_QUESTION_HINT_LEAD,
+} from "./Composer";
 import { ComposerSplit } from "./ComposerSplit";
 import { ComposerHeader } from "./ComposerHeader";
 import { DiscussionContent } from "./DiscussionContent";
@@ -201,7 +205,28 @@ export function Workspace({
   const importFileInputRef = useRef<HTMLInputElement>(null);
   const [showSettings, setShowSettings] = useState(false);
 
-  const execution = useDiscussionExecution(activeDiscussionId);
+  // Task U31g (design part 12): the built-in Quick questions notebook.
+  const quickNotebookId =
+    barNotebooks?.find((n) => isQuickQuestionsNotebook(n))?.id ?? null;
+  // Task U31k (12-D10): its discussions are threads (follow-ups).
+  const execution = useDiscussionExecution(activeDiscussionId, quickNotebookId);
+
+  // Task U31k (12-D15). Quick questions never holds an empty discussion.
+  // "+ New quick question" makes one at once (its Composer needs it, for
+  // pictures and the draft), but it is not listed until its first question
+  // is sent; one left unsent is removed as soon as something else is
+  // opened (the server removes it only if it still holds no turn).
+  const quickDraftRef = useRef<string | null>(null);
+  useEffect(() => {
+    const draft = quickDraftRef.current;
+    if (!draft || activeDiscussionId === draft) return;
+    quickDraftRef.current = null;
+    void fetch("/api/quick-questions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "discard", discussionId: draft }),
+    }).catch(() => {});
+  }, [activeDiscussionId]);
 
   // Task U31j (12-D6): remember the own notebook in use and the discussion
   // open in it, for the next start. Quick questions and Tutorials are
@@ -474,9 +499,17 @@ export function Workspace({
     setGoneNotice(null);
   }
 
+  // Task U31k: compared with the discussion open NOW, not the one open when
+  // the rename started. A quick question's title arrives after its answer,
+  // and by then another quick question can be open (seen in a test: the
+  // old title replaced the new one's in the Discussion header).
+  const openDiscussionIdRef = useRef(activeDiscussionId);
+  useEffect(() => {
+    openDiscussionIdRef.current = activeDiscussionId;
+  }, [activeDiscussionId]);
   function handleDiscussionRenamed(discussionId: string, name: string) {
     setGoneNotice(null);
-    if (activeDiscussionId === discussionId) {
+    if (openDiscussionIdRef.current === discussionId) {
       execution.setDiscussionName(name);
     }
   }
@@ -612,13 +645,25 @@ export function Workspace({
     const before = completedTurns.at(-1)?.id ?? null;
     const quick = openIsQuick;
     setShowNewest(null);
-    void execution.run(contextChoice).then((succeeded) => {
+    // Task U31k (12-D11): a quick question sends its whole thread, under
+    // the length limit; nothing is chosen there (no part 11, 12-D4).
+    void execution.run(quick ? undefined : contextChoice).then((succeeded) => {
       if (succeeded) {
         setContextChoice(undefined);
         setContextAdvice(null);
         if (discussionId) setShowNewest({ discussionId, before });
-        // Task U31g (12-D1): a quick question is named after its prompt.
-        if (quick && discussionId) void nameQuickQuestion(discussionId);
+        if (quick && discussionId) {
+          // Sent and answered: no longer a draft to remove (12-D15).
+          if (quickDraftRef.current === discussionId)
+            quickDraftRef.current = null;
+          // Task U31k (12-D9): titled from its first answer. Asked after
+          // every answer: the server titles only one still called "New
+          // quick question" (no model call otherwise), so a Run pressed
+          // before the page knew the history cannot skip it.
+          void nameQuickQuestion(discussionId);
+          // The new follow-up's row (12-D17).
+          setDiscussionListRefetchToken((t) => t + 1);
+        }
       }
     });
   }
@@ -669,7 +714,11 @@ export function Workspace({
         );
         return;
       }
-      handleDiscussionCreated(body.id);
+      // Task U31k (12-D15): opened, but not listed until it is sent.
+      quickDraftRef.current = body.id;
+      userActedRef.current = true;
+      setGoneNotice(null);
+      setActiveDiscussionId(body.id);
       setSelectedNotebookId(body.notebook_id);
       chooseNotebook(body.notebook_id);
       setComposerFocusToken((t) => t + 1);
@@ -680,6 +729,86 @@ export function Workspace({
       setQuickBusy(false);
     }
   }
+
+  // Task U31k (12-D12, 12-D13): "New notebook from this". The notebook is
+  // made at once, with the whole thread as its first discussion, and
+  // opened there, ready to continue. The quick question stays.
+  const notebookFromQuickInFlight = useRef(false);
+  async function newNotebookFromQuick(discussionId: string) {
+    if (notebookFromQuickInFlight.current) return;
+    notebookFromQuickInFlight.current = true;
+    setQuickError(null);
+    try {
+      const response = await fetch("/api/quick-questions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "notebook", discussionId }),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        notebookId?: string;
+        discussionId?: string;
+        error?: string;
+      };
+      if (!response.ok || !body.notebookId || !body.discussionId) {
+        setQuickError(
+          body.error ??
+            "A notebook could not be made from this quick question.",
+        );
+        return;
+      }
+      setDiscussionListRefetchToken((t) => t + 1);
+      handleDiscussionSelected(body.discussionId, body.notebookId);
+      setComposerFocusToken((t) => t + 1);
+    } catch {
+      setQuickError(
+        "A notebook could not be made from this quick question. Try again.",
+      );
+    } finally {
+      notebookFromQuickInFlight.current = false;
+    }
+  }
+
+  // Task U31k (12-D17): a follow-up's row opens its quick question (which
+  // makes it the current one, 12-D16) and shows that follow-up once the
+  // thread is loaded.
+  const [pendingTurnId, setPendingTurnId] = useState<string | null>(null);
+  function handleFollowUpSelected(
+    discussionId: string,
+    notebookId: string,
+    turnId: string,
+  ) {
+    handleDiscussionSelected(discussionId, notebookId);
+    setPendingTurnId(turnId);
+  }
+
+  // Task U31k (12-D15): opening Quick questions removes the empty quick
+  // questions earlier prototypes left (and any new one left unsent), but
+  // never the one open here.
+  const quickIsCurrent =
+    quickNotebookId !== null && currentNotebookId === quickNotebookId;
+  useEffect(() => {
+    if (!quickIsCurrent) return;
+    let cancelled = false;
+    void fetch("/api/quick-questions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "tidy",
+        keep: quickDraftRef.current ?? activeDiscussionId,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { removed?: string[] } | null) => {
+        if (!cancelled && body?.removed?.length)
+          setDiscussionListRefetchToken((t) => t + 1);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // Once each time Quick questions becomes current.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickIsCurrent]);
 
   function handleContinue(responseText: string) {
     const question = extractFollowUpQuestion(responseText);
@@ -701,17 +830,13 @@ export function Workspace({
   const completedTurns = execution.history.filter(
     (e) => (e.prompt_text ?? "").trim() && (e.response ?? "").trim(),
   );
-  // Task U31g (design part 12): the built-in Quick questions notebook. A
-  // quick question takes one prompt (12-D3): once answered it has no Run,
-  // no Continue and no "Ask about this answer only", and Quick questions
-  // takes no part in part 11 (12-D4): no View bar.
-  const quickNotebookId =
-    barNotebooks?.find((n) => isQuickQuestionsNotebook(n))?.id ?? null;
+  // Task U31g (design part 12): Quick questions takes no part in part 11
+  // (12-D4): no View bar. Task U31k (12-D10): a quick question is a
+  // thread, so an answered one takes follow-ups like any discussion.
   const openIsQuick =
     !!activeDiscussionId &&
     execution.notebookId !== null &&
     execution.notebookId === quickNotebookId;
-  const quickAnswered = openIsQuick && completedTurns.length > 0;
   const ownNotebooks = sortForNotebookBar(
     (barNotebooks ?? []).filter((n) => !isQuickQuestionsNotebook(n)),
   );
@@ -730,6 +855,10 @@ export function Workspace({
   ) {
     setShowNewest(null);
     showTurn(newestTurn.id);
+  }
+  if (pendingTurnId && completedTurns.some((t) => t.id === pendingTurnId)) {
+    setPendingTurnId(null);
+    showTurn(pendingTurnId);
   }
   useLayoutEffect(() => {
     if (scrollRequest) showTurnInTranscript(scrollRequest.id);
@@ -778,8 +907,7 @@ export function Workspace({
     // where the dropdown says.
     !llm.saving &&
     !!activeDiscussionId &&
-    !isEmptyDoc(execution.content) &&
-    !quickAnswered;
+    !isEmptyDoc(execution.content);
 
   return (
     <>
@@ -906,6 +1034,10 @@ export function Workspace({
                     onCopyToNotebook={(discussionId, name) =>
                       setCopyTarget({ discussionId, name })
                     }
+                    onNewNotebookFromQuick={(discussionId) =>
+                      void newNotebookFromQuick(discussionId)
+                    }
+                    onSelectFollowUp={handleFollowUpSelected}
                     onFirstLoad={applyStart}
                     onNotebooksChange={(notebooks, current) => {
                       setBarNotebooks(notebooks);
@@ -1186,22 +1318,6 @@ export function Workspace({
                   onDismiss={execution.dismissExecutionError}
                 />
               )}
-              {/* Task U31g (12-D3): an answered quick question takes no
-                  more prompts. Task U31i (12-D5): the line keeps its words
-                  but not its button; "+ New quick question" at the top of
-                  the Explorer is the only one. */}
-              {quickAnswered && !execution.loading && (
-                <div
-                  className="quick-answered"
-                  data-quick-answered
-                  role="status"
-                >
-                  <span>
-                    This quick question has its answer. A quick question takes
-                    one prompt.
-                  </span>
-                </div>
-              )}
               {quickError && (
                 <p
                   role="alert"
@@ -1237,13 +1353,14 @@ export function Workspace({
                     placeholderOverride={followUpHint}
                     // Task U31j (12-D7): Quick questions' own hint.
                     placeholderLead={
-                      openIsQuick ? QUICK_QUESTION_HINT_LEAD : null
+                      !openIsQuick
+                        ? null
+                        : completedTurns.length > 0
+                          ? QUICK_FOLLOW_UP_HINT_LEAD
+                          : QUICK_QUESTION_HINT_LEAD
                     }
                     focusToken={composerFocusToken}
                     onNaturalHeightChange={setComposerNaturalHeight}
-                    // Task U31h (U31g-D4 b): an answered quick question's
-                    // prompt shows, read-only.
-                    readOnly={quickAnswered}
                   />
                 }
                 response={

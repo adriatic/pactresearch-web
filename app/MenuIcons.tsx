@@ -15,6 +15,7 @@ export type MenuIconName =
   | "settings"
   | "about"
   | "copy"
+  | "new-notebook"
   | "continue"
   | "ask-one"
   | "report";
@@ -69,6 +70,14 @@ const PATHS: Record<MenuIconName, React.ReactNode> = {
     <>
       <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
       <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+    </>
+  ),
+  // Task U31k (12-D12): a book with a plus, "New notebook from this".
+  "new-notebook": (
+    <>
+      <path d="M3.5 2.5h7a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7z" />
+      <path d="M5.5 2.5v11" />
+      <path d="M8.5 6v4M6.5 8h4" />
     </>
   ),
   // Task U31i (11-D13): an arrow turning down and on, "Continue from

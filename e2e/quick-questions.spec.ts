@@ -12,10 +12,7 @@ import {
   seedSignedIn,
   type Seeded,
 } from "./themeHelpers";
-import {
-  BUILT_IN_NOT_DELETED,
-  QUICK_QUESTION_ANSWERED,
-} from "@/lib/quickQuestions";
+import { BUILT_IN_NOT_DELETED, TITLE_INSTRUCTION } from "@/lib/quickQuestions";
 import { openAnswerLineMenu } from "./answerLineMenuHelpers";
 
 // Task U31g (prototype P7): design part 12, the built-in Quick questions
@@ -24,6 +21,10 @@ import { openAnswerLineMenu } from "./answerLineMenuHelpers";
 // a local stand-in on a port carried in the stored key, never a real LLM.
 // The stand-in answers "Answer to: <the prompt>", and records what it was
 // sent. U31H_SHOTS names a folder for the report's screenshots.
+// Task U31k (12-D9): the title request after a first answer is answered
+// apart (with the question's own words, so the rows here keep their
+// names; e2e/p11-quick-threads.spec.ts checks a title taken from the
+// answer) and kept out of `sent`.
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
@@ -79,12 +80,17 @@ test.beforeAll(async ({}, workerInfo) => {
         system?: string;
         messages: { role: string; content: { text?: string }[] | string }[];
       };
-      sent.push(body);
       const last = body.messages.at(-1)!.content;
       const prompt = Array.isArray(last)
         ? last.map((b) => b.text ?? "").join("")
         : last;
       res.writeHead(200, { "content-type": "text/event-stream" });
+      if (body.system === TITLE_INSTRUCTION) {
+        const question = /^Question:\n([\s\S]*?)\n\nAnswer:/.exec(prompt);
+        res.end(sse(question ? question[1] : "Untitled"));
+        return;
+      }
+      sent.push(body);
       res.end(sse(`Answer to: ${prompt}`));
     });
   });
@@ -278,7 +284,7 @@ test("12-D1: Quick questions is first in the Notebook bar, with QQ on its book, 
   await expect(quickEntry(page)).toHaveCount(1, { timeout: 15_000 });
 });
 
-test("12-D3 and 12-D4: a quick question takes one prompt, sent with no system prompt and no history; no View bar, no Continue; it is named after its prompt", async ({
+test("12-D4 and 12-D10: a quick question is sent with no system prompt and no history; no View bar, no Continue; after its answer the Composer is empty, ready for a follow-up", async ({
   page,
   context,
 }) => {
@@ -304,44 +310,26 @@ test("12-D3 and 12-D4: a quick question takes one prompt, sent with no system pr
   expect(sent.at(-1)!.system).toBeUndefined();
   expect(sent.at(-1)!.messages).toHaveLength(1);
 
-  // Named after its prompt, in the header and the Explorer.
+  // Titled (here the stand-in's title is the question's own words), in
+  // the header and the Explorer.
   await expect(header(page)).toContainText(prompt);
   await expect(discussionRow(page, prompt)).toHaveCount(1);
-  // One prompt, one answer: no Run, no Continue, no Ask about.
-  await expect(page.locator("[data-quick-answered]")).toBeVisible();
-  // U31h (U31g-D4 b): its prompt stays, read-only.
+  // Task U31k (12-D10): the asked question is in the Transcript; the
+  // Composer is empty and editable, for a follow-up. Still no Continue,
+  // no Ask about, no View bar.
+  await expect(page.getByText(`Prompt: ${prompt}`)).toBeVisible();
+  await expect(page.getByLabel("Prompt")).toHaveText("");
   await expect(page.getByLabel("Prompt")).toHaveAttribute(
     "contenteditable",
-    "false",
+    "true",
   );
+  await expect(page.locator("[data-quick-answered]")).toHaveCount(0);
   await expect(runButton(page)).toBeDisabled();
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Ask about this answer only" }),
   ).toHaveCount(0);
   await expect(page.locator("[data-view-bar-region]")).toHaveCount(0);
-
-  // The server refuses a second prompt too, before any LLM call.
-  const all = (await (await page.request.get("/api/discussions")).json()) as {
-    id: string;
-    name: string;
-  }[];
-  const discussionId = all.find((d) => d.name === prompt)!.id;
-  const calls = sent.length;
-  const second = await page.request.post("/api/execute", {
-    data: {
-      discussionId,
-      promptContent: {
-        type: "doc",
-        content: [
-          { type: "paragraph", content: [{ type: "text", text: "Again" }] },
-        ],
-      },
-    },
-  });
-  expect(second.status()).toBe(409);
-  expect((await second.json()).error).toBe(QUICK_QUESTION_ANSWERED);
-  expect(sent.length).toBe(calls);
 });
 
 test("12-D1: a new quick question starts empty and becomes its own discussion", async ({
@@ -392,9 +380,10 @@ test("12-D1: keys pressed at once after New quick question start no second one",
   expect(
     all.filter((d) => d.name.startsWith("New quick question")),
   ).toHaveLength(1);
+  // Task U31k (12-D15): not listed until its first question is sent.
   await expect(
     page.getByRole("treeitem", { name: /^New quick question/ }),
-  ).toHaveCount(1);
+  ).toHaveCount(0);
 });
 
 // Task U31h. Answered quick questions written straight into the local
@@ -466,12 +455,16 @@ test("U31g-D3 (b): quick questions are listed newest first, under + New quick qu
   const first = await discussionRow(page, "Newest quick").boundingBox();
   expect(button!.y).toBeLessThan(first!.y);
 
-  // A new quick question goes to the top, too.
+  // Task U31k (12-D15): a new quick question is not listed before its
+  // first question is sent.
   await page.locator("[data-new-quick-question]").click();
   await expect(header(page)).toContainText("New quick question");
-  await expect
-    .poll(async () => (await discussionNamesInExplorer(page))[0])
-    .toBe("New quick question");
+  await page.waitForTimeout(500);
+  expect(await discussionNamesInExplorer(page)).toEqual([
+    "Newest quick",
+    "Middle quick",
+    "Oldest quick",
+  ]);
 
   // Every other notebook: oldest first, as before.
   await bar(page)
@@ -482,7 +475,7 @@ test("U31g-D3 (b): quick questions are listed newest first, under + New quick qu
     .toEqual(["First discussion", "Second discussion"]);
 });
 
-test("U31g-D4 (b): an answered quick question's Composer is read-only and does not look editable; a new one is editable", async ({
+test("12-D10: an answered quick question opens with an empty, editable Composer and the follow-up hint; typing in it is saved as its draft", async ({
   page,
   context,
 }) => {
@@ -493,43 +486,23 @@ test("U31g-D4 (b): an answered quick question's Composer is read-only and does n
   await openQuickQuestions(page);
   const prompt = "Is gabapentin a controlled substance?";
   await discussionRow(page, prompt).click();
-  await expect(page.locator("[data-quick-answered]")).toBeVisible();
+  await expect(page.getByText(`Answer to: ${prompt}`)).toBeVisible();
 
   const box = page.getByLabel("Prompt");
-  await expect(box).toHaveText(prompt);
-  await expect(box).toHaveAttribute("contenteditable", "false");
-  await expect(box).toHaveAttribute("aria-readonly", "true");
-  // It does not look editable: no frame, the notice's quiet background.
-  const frame = page.locator('[data-read-only="true"]');
-  await expect(frame).toHaveCount(1);
-  const look = await frame.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { border: s.borderTopColor, background: s.backgroundColor };
-  });
-  expect(look.border).toBe("rgba(0, 0, 0, 0)");
-  expect(look.background).not.toBe("rgba(0, 0, 0, 0)");
-  // Typing changes nothing and saves nothing.
-  const saves: string[] = [];
-  page.on("request", (r) => {
-    if (r.method() === "PATCH" && r.url().includes("/api/discussions"))
-      saves.push(r.url());
-  });
-  await box.click();
-  await page.keyboard.type(" and more");
-  await page.keyboard.press("Backspace");
-  await expect(box).toHaveText(prompt);
-  await page.waitForTimeout(1_500);
-  expect(saves).toEqual([]);
-  await expect(runButton(page)).toBeDisabled();
-
-  // A new quick question: an ordinary, editable Composer.
-  await page.locator("[data-new-quick-question]").click();
-  await expect(header(page)).toContainText("New quick question");
+  await expect(box).toHaveText("");
   await expect(box).toHaveAttribute("contenteditable", "true");
-  await expect(box).not.toHaveAttribute("aria-readonly", "true");
   await expect(page.locator('[data-read-only="true"]')).toHaveCount(0);
-  await page.keyboard.type("Typed");
-  await expect(box).toHaveText("Typed");
+  await expect(page.locator("[data-quick-answered]")).toHaveCount(0);
+  await expect(
+    page.locator(".tiptap p.is-editor-empty").first(),
+  ).toHaveAttribute(
+    "data-placeholder",
+    /^Ask a follow-up question — (Cmd|Ctrl)\+V to paste image, (Cmd|Ctrl)\+Enter to send$/,
+  );
+  await box.click();
+  await page.keyboard.type("And in the UK?");
+  await expect(box).toHaveText("And in the UK?");
+  await expect(runButton(page)).toBeEnabled();
 });
 
 // Task U31h, finding P7-F1. Every switch used to await a save of the
@@ -750,10 +723,6 @@ for (const scheme of ["light", "dark"] as const) {
     });
     await expect(discussionRow(page, second)).toHaveCount(1);
     await expectReadable("Quick questions", explorer);
-    await expectReadable(
-      "Answered notice",
-      page.locator("[data-quick-answered]"),
-    );
     await save("quick-questions");
 
     await discussionRow(page, second)
@@ -773,7 +742,7 @@ for (const scheme of ["light", "dark"] as const) {
 // Discussion header (5) keeps its words and loses its button, and Quick
 // questions' menu (2.1) has no "New quick question".
 
-test("12-D5: one + New quick question button, at the top of the Explorer; the answered line keeps its words without a button", async ({
+test("12-D5: one + New quick question button, at the top of the Explorer", async ({
   page,
   context,
 }) => {
@@ -783,12 +752,11 @@ test("12-D5: one + New quick question button, at the top of the Explorer; the an
   await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
   await openQuickQuestions(page);
   await discussionRow(page, "Is gabapentin a controlled substance?").click();
-  const answered = page.locator("[data-quick-answered]");
-  await expect(answered).toHaveText(
-    "This quick question has its answer. A quick question takes one prompt.",
-  );
-  await expect(answered.getByRole("button")).toHaveCount(0);
-  // The only one on the whole page is the Explorer's.
+  await expect(
+    page.getByText("Answer to: Is gabapentin a controlled substance?"),
+  ).toBeVisible();
+  // Task U31k (12-D10): the answered line is gone with the one-prompt
+  // rule. The only one on the whole page is the Explorer's.
   const buttons = page.getByRole("button", { name: /New quick question/ });
   await expect(buttons).toHaveCount(1);
   await expect(buttons).toHaveAttribute("data-new-quick-question", "true");
@@ -811,7 +779,6 @@ test("12-D5: one + New quick question button, at the top of the Explorer; the an
   const folder = process.env.U31I_SHOTS;
   if (folder) {
     await discussionRow(page, "Is gabapentin a controlled substance?").click();
-    await expect(answered).toBeVisible();
     mkdirSync(folder, { recursive: true });
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme });

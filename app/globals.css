@@ -1211,23 +1211,25 @@ select.toolbar-select:disabled {
   text-align: left;
 }
 
-/* Task U31g (12-D3): under the Discussion header of an answered quick
-   question. */
-.quick-answered {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 4px 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-subtle);
-  background: var(--view-bar-bg);
-  color: var(--text-secondary);
-  font-size: 14px;
+/* Task U31k (12-D17): a quick question's ▶ (shown only when it has
+   follow-ups; an empty one keeps the names in line), and its follow-ups'
+   indented rows, quieter than the quick question's own. */
+.explorer-fold-toggle {
+  flex: none;
+  width: 1em;
+  font-size: 0.75em;
+  text-align: center;
+  cursor: pointer;
 }
 
-.quick-answered span {
-  flex: 1 1 240px;
+.explorer-follow-up-mark {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 0.8em;
+}
+
+.explorer-follow-up-name {
+  color: var(--text-secondary);
 }
 
 /* Task U31g (12-D2): the notebooks offered by Copy to notebook. */

@@ -92,7 +92,18 @@ function lastCellContent(
   return null;
 }
 
-export function useDiscussionExecution(discussionId: string | null) {
+export function useDiscussionExecution(
+  discussionId: string | null,
+  // Task U31k (12-D10): the notebook whose discussions are threads asked
+  // one question after another (Quick questions). There the Composer
+  // opens empty, not with the last prompt, and empties after each answer,
+  // ready for the next follow-up; the draft is cleared with it.
+  threadNotebookId: string | null = null,
+) {
+  const threadNotebookIdRef = useRef(threadNotebookId);
+  useEffect(() => {
+    threadNotebookIdRef.current = threadNotebookId;
+  }, [threadNotebookId]);
   const [content, setContentState] = useState<RichContent>(EMPTY_DOC);
   // Bumped only when the hook itself authoritatively sets content from an
   // external source (a discussion finished loading, a run just cleared
@@ -462,9 +473,12 @@ export function useDiscussionExecution(discussionId: string | null) {
         historyBody.length > 0
           ? (historyBody[historyBody.length - 1] as PastResponse)
           : undefined;
+      const isThread =
+        !!loadedDiscussion &&
+        loadedDiscussion.notebook_id === threadNotebookIdRef.current;
       const resolvedContent =
         discussionOwnContent(loadedDiscussion) ??
-        lastCellContent(lastCell) ??
+        (isThread ? null : lastCellContent(lastCell)) ??
         EMPTY_DOC;
       // Only apply the server's resolved content if the user hasn't
       // already typed something real into *this* discussion since the
@@ -809,7 +823,19 @@ export function useDiscussionExecution(discussionId: string | null) {
         // disabled during a run, so if the user has already started
         // typing something new, that newer text is what belongs in the
         // draft and must not be overwritten by the older submitted copy.
-        if (contentRef.current === submittedContent && discussionId) {
+        if (
+          contentRef.current === submittedContent &&
+          discussionId &&
+          notebookId !== null &&
+          notebookId === threadNotebookIdRef.current
+        ) {
+          // Task U31k (12-D10): in a thread the asked question is in the
+          // Transcript; the Composer empties for the next follow-up.
+          clearAutosaveTimer();
+          setContentState(EMPTY_DOC);
+          setContentVersion((v) => v + 1);
+          await saveContent(discussionId, EMPTY_DOC).catch(() => {});
+        } else if (contentRef.current === submittedContent && discussionId) {
           clearAutosaveTimer();
           await saveContent(discussionId, submittedContent).catch(() => {
             // Best-effort: a failure here shouldn't overwrite the run's

@@ -71,6 +71,9 @@ const ALLOWED_IMAGE_MIME_TYPES = [
 // Task U31j (12-D7): in Quick questions the hint's first words read "Ask
 // a quick question" in place of "Enter prompt"; the rest is the same.
 export const QUICK_QUESTION_HINT_LEAD = "Ask a quick question";
+// Task U31k (12-D10): in an answered quick question, the next question is
+// a follow-up, and the hint says so.
+export const QUICK_FOLLOW_UP_HINT_LEAD = "Ask a follow-up question";
 function placeholderText(lead = "Enter prompt"): string {
   const isApple =
     typeof navigator !== "undefined" &&
