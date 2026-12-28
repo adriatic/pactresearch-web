@@ -504,6 +504,26 @@ test("12-D12 and 12-D13: New notebook from this makes a notebook at once, named 
     0,
   );
   await reloadInQuickQuestions(page);
+  // The own discussion (no answers) open first, long enough for its View
+  // bar plan ("no earlier answers") to arrive.
+  await bar(page)
+    .getByRole("button", { name: seeded.notebookName, exact: true })
+    .click();
+  await row(page, seeded.discussionName).click();
+  await expect(title(page)).toHaveText(seeded.discussionName);
+  await expect(
+    page.getByText("Next Run sends no earlier answers"),
+  ).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await quickEntry(page).click();
+  await expect(row(page, "Sviatoslav Richter")).toHaveCount(1);
+  // The View bar's plan is now held back 4 seconds, so its line must
+  // count the copied thread from the loaded history, not show the last
+  // discussion's numbers meanwhile.
+  await page.route("**/api/history-plan", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    await route.continue().catch(() => {});
+  });
   await row(page, "Sviatoslav Richter")
     .getByRole("button", { name: "Actions for Sviatoslav Richter" })
     .click();
@@ -519,6 +539,9 @@ test("12-D12 and 12-D13: New notebook from this makes a notebook at once, named 
     timeout: 15_000,
   });
   await expect(title(page)).toHaveText("Sviatoslav Richter");
+  await expect(
+    page.getByText("Next Run sends all 3 earlier answers"),
+  ).toBeVisible({ timeout: 2_000 });
   await expect(
     page.getByRole("treeitem", { name: "Sviatoslav Richter", exact: true }),
   ).toHaveCount(2); // the notebook's row and its discussion's row
@@ -659,6 +682,10 @@ for (const scheme of ["light", "dark"] as const) {
     await send(page, OLD_AGE);
     await send(page, FORTY);
     await expect(followUpRows(page)).toHaveCount(2);
+    // The run fully over: Run back in the Top bar, no "Thinking…".
+    await expect(runButton(page)).toBeVisible();
+    await expect(page.getByText("Thinking…")).toHaveCount(0);
+    await page.waitForTimeout(300);
     const folder = process.env.U31K_SHOTS!;
     mkdirSync(folder, { recursive: true });
     await page.screenshot({
