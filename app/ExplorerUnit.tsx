@@ -9,76 +9,107 @@ import {
   type ReactNode,
 } from "react";
 import {
-  collapsedAfterDrag,
-  subscribeUnitCollapsed,
+  clampLeftWidth,
+  LEFT_MIN,
+  leftMax,
+  readUnitWidth,
+  subscribeUnit,
   UNIT_WIDTH,
   unitCollapsedSnapshot,
+  widthAfterKey,
   widthDuringDrag,
   writeUnitCollapsed,
+  writeUnitWidth,
 } from "@/lib/explorerUnit";
 
 // Task U31b, decisions 1-D1 and 1-D2 (design article "pact-web
-// redesign"). The Notebook bar (10) and the Explorer (1) are one unit of
-// fixed width. Dragging the Explorer's right edge to the left shrinks
-// both away together, leaving only a narrow handle at the screen's left
-// edge; dragging the handle to the right brings both back. The rest of
-// the screen takes the freed width.
+// redesign"): the Notebook bar (10) and the Explorer (1) form the left
+// side, which can be hidden whole, leaving a narrow handle at the
+// screen's left edge that brings it back.
 //
-// The unit stays mounted while shrunk (so the Explorer keeps loading and
-// the Notebook bar keeps its list), but is `inert`: nothing in it can be
-// focused or clicked.
+// Task U31j, 1-D4 and 1-D5: the divider between the left side and the
+// right side follows the pointer in both directions. Dragged left, the
+// Explorer narrows until it is gone; the Notebook bar always keeps its
+// full width. Dragged right, it stops while the right side is still
+// RIGHT_SIDE_MIN wide. Dragging never hides the left side: that happens
+// only on purpose, by a double-click on the divider, its « button, or
+// Enter on the focused divider. The handle (») brings it back. The width
+// is remembered in this browser (lib/explorerUnit.ts).
 //
-// Keyboard: the edge is a focusable separator (Enter, Space or Left
-// arrow shrinks the unit); the handle is a button (Enter, Space or Right
-// arrow brings it back). Focus moves from one to the other.
+// The left side stays mounted while hidden (so the Explorer keeps loading
+// and the Notebook bar keeps its list), but is `inert`: nothing in it can
+// be focused or clicked.
+//
+// Keyboard: the divider is a focusable separator; Left and Right arrows
+// move it (with Shift, further), Home leaves only the Notebook bar, End
+// widens it as far as it goes, Enter or Space hides the left side. The
+// handle is a button: Enter, Space or Right arrow brings it back. Focus
+// moves from one to the other.
+
+function subscribeWindowWidth(listener: () => void) {
+  window.addEventListener("resize", listener);
+  return () => window.removeEventListener("resize", listener);
+}
+
 export function ExplorerUnit({ children }: { children: ReactNode }) {
   const collapsed = useSyncExternalStore(
-    subscribeUnitCollapsed,
+    subscribeUnit,
     unitCollapsedSnapshot,
     () => false,
   );
+  const storedWidth = useSyncExternalStore(
+    subscribeUnit,
+    readUnitWidth,
+    () => UNIT_WIDTH,
+  );
+  const windowWidth = useSyncExternalStore(
+    subscribeWindowWidth,
+    () => window.innerWidth,
+    () => Number.POSITIVE_INFINITY,
+  );
   const [dragWidth, setDragWidth] = useState<number | null>(null);
-  const drag = useRef<{ startX: number; moved: boolean } | null>(null);
-  // A drag of the handle ends with a click; that click must not open the
-  // unit (the drag has already decided).
-  const justDragged = useRef(false);
+  // True only while hiding or bringing back slides; every other width
+  // change (a drag, an arrow key, a window resize) is immediate, so
+  // nothing on the right side is measured mid-slide.
+  const [sliding, setSliding] = useState(false);
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
   const edgeRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
 
-  function setCollapsed(next: boolean, moveFocus: boolean) {
+  // The remembered width, fitted to this window (a narrower window than
+  // the one it was chosen in still leaves the right side its minimum).
+  const openWidth = dragWidth ?? clampLeftWidth(storedWidth, windowWidth);
+  const dragging = dragWidth !== null;
+
+  function setCollapsed(next: boolean) {
+    setSliding(true);
     writeUnitCollapsed(next);
-    if (moveFocus) {
-      // After React has swapped the edge for the handle (or back).
-      requestAnimationFrame(() =>
-        (next ? handleRef.current : edgeRef.current)?.focus(),
-      );
-    }
+    // After React has swapped the divider for the handle (or back).
+    requestAnimationFrame(() =>
+      (next ? handleRef.current : edgeRef.current)?.focus(),
+    );
   }
 
-  function onPointerDown(event: PointerEvent<HTMLElement>) {
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { startX: event.clientX, moved: false };
+    event.currentTarget.focus();
+    drag.current = { startX: event.clientX, startWidth: openWidth };
   }
 
-  function onPointerMove(event: PointerEvent<HTMLElement>) {
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     if (!drag.current) return;
     const dx = event.clientX - drag.current.startX;
-    if (Math.abs(dx) > 3) drag.current.moved = true;
-    if (drag.current.moved) setDragWidth(widthDuringDrag(collapsed, dx));
+    if (dx === 0 && dragWidth === null) return;
+    setDragWidth(widthDuringDrag(drag.current.startWidth, dx, windowWidth));
   }
 
-  function onPointerUp(event: PointerEvent<HTMLElement>) {
+  function onPointerUp() {
     if (!drag.current) return;
-    const dx = event.clientX - drag.current.startX;
-    const moved = drag.current.moved;
     drag.current = null;
+    if (dragWidth !== null) writeUnitWidth(dragWidth);
     setDragWidth(null);
-    justDragged.current = moved;
-    if (moved) {
-      const next = collapsedAfterDrag(collapsed, dx);
-      if (next !== collapsed) setCollapsed(next, false);
-    }
   }
 
   function onPointerCancel() {
@@ -87,42 +118,52 @@ export function ExplorerUnit({ children }: { children: ReactNode }) {
   }
 
   function onEdgeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (
-      event.key === "Enter" ||
-      event.key === " " ||
-      event.key === "ArrowLeft"
-    ) {
+    if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      setCollapsed(true, true);
+      setCollapsed(true);
+      return;
+    }
+    const next = widthAfterKey(
+      event.key,
+      event.shiftKey,
+      openWidth,
+      windowWidth,
+    );
+    if (next !== null) {
+      event.preventDefault();
+      writeUnitWidth(next);
     }
   }
 
   function onHandleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === "ArrowRight") {
       event.preventDefault();
-      setCollapsed(false, true);
+      setCollapsed(false);
     }
   }
-
-  const width = dragWidth ?? (collapsed ? 0 : UNIT_WIDTH);
-  const dragging = dragWidth !== null;
 
   return (
     <>
       <div
         data-explorer-unit={collapsed ? "collapsed" : "open"}
-        inert={collapsed && !dragging}
+        data-dragging={dragging ? "true" : undefined}
+        inert={collapsed}
+        onTransitionEnd={(event) => {
+          if (event.target === event.currentTarget) setSliding(false);
+        }}
         style={{
-          width,
+          width: collapsed ? 0 : openWidth,
           flexShrink: 0,
           overflow: "hidden",
           height: "100%",
-          transition: dragging ? "none" : "width 120ms ease-out",
+          // Only hiding and bringing back slide; a drag follows the
+          // pointer exactly, with no easing to lag behind it (1-D5).
+          transition: sliding && !dragging ? "width 120ms ease-out" : "none",
         }}
       >
         <div
           style={{
-            width: UNIT_WIDTH,
+            width: openWidth,
             height: "100%",
             display: "flex",
           }}
@@ -137,39 +178,44 @@ export function ExplorerUnit({ children }: { children: ReactNode }) {
           className="explorer-unit-handle"
           aria-label="Show notebooks and Explorer"
           aria-expanded="false"
-          title="Drag to the right, or click, to show the notebooks and the Explorer"
-          onClick={() => {
-            if (justDragged.current) {
-              justDragged.current = false;
-              return;
-            }
-            setCollapsed(false, true);
-          }}
+          title="Show the notebooks and the Explorer"
+          onClick={() => setCollapsed(false)}
           onKeyDown={onHandleKeyDown}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerCancel}
         >
-          <span aria-hidden="true">›</span>
+          <span aria-hidden="true">»</span>
         </button>
       ) : (
-        <div
-          ref={edgeRef}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Edge of the notebooks and Explorer: drag left, or press Enter, to hide them"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={100}
-          tabIndex={0}
-          className="explorer-unit-edge"
-          onKeyDown={onEdgeKeyDown}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerCancel}
-        />
+        <div className="explorer-unit-divider">
+          <div
+            ref={edgeRef}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Edge of the notebooks and Explorer: drag, or use the arrow keys, to resize; double-click or press Enter to hide them"
+            aria-valuemin={LEFT_MIN}
+            aria-valuemax={
+              Number.isFinite(windowWidth) ? leftMax(windowWidth) : UNIT_WIDTH
+            }
+            aria-valuenow={openWidth}
+            tabIndex={0}
+            className="explorer-unit-edge"
+            data-dragging={dragging ? "true" : undefined}
+            onKeyDown={onEdgeKeyDown}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
+            onDoubleClick={() => setCollapsed(true)}
+          />
+          <button
+            type="button"
+            className="explorer-unit-hide"
+            aria-label="Hide notebooks and Explorer"
+            title="Hide the notebooks and the Explorer"
+            onClick={() => setCollapsed(true)}
+          >
+            <span aria-hidden="true">«</span>
+          </button>
+        </div>
       )}
     </>
   );

@@ -482,6 +482,50 @@ select.toolbar-select:disabled {
   touch-action: none;
 }
 
+/* Task U31j, 1-D5: the divider holds a small « button that hides the
+   whole left side on purpose (as does a double-click on the divider). */
+.explorer-unit-divider {
+  position: relative;
+  flex-shrink: 0;
+  width: 6px;
+  height: 100%;
+}
+
+.explorer-unit-edge[data-dragging="true"],
+.explorer-unit-edge:hover {
+  background: var(--book-cover-selected);
+}
+
+.explorer-unit-hide {
+  position: absolute;
+  top: 50%;
+  left: -6px;
+  z-index: 2;
+  width: 18px;
+  height: 34px;
+  margin-top: -17px;
+  padding: 0;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--notebook-bar-bg);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.explorer-unit-hide:hover {
+  background: var(--button-hover);
+  color: var(--text-strong);
+}
+
+.explorer-unit-hide:focus-visible {
+  outline: 2px solid var(--book-cover-selected);
+  outline-offset: 1px;
+}
+
 .explorer-unit-handle {
   width: 20px;
   flex-shrink: 0;
@@ -494,8 +538,7 @@ select.toolbar-select:disabled {
   color: var(--text-secondary);
   font-size: 22px;
   font-weight: 700;
-  cursor: col-resize;
-  touch-action: none;
+  cursor: pointer;
 }
 
 .explorer-unit-handle:hover {
@@ -518,6 +561,44 @@ select.toolbar-select:disabled {
   background: var(--notebook-bar-bg);
   border-bottom: 1px solid var(--divider);
   box-sizing: border-box;
+}
+
+/* Task U31j, 5-D1: the right side's header panel (5), directly under the
+   Top bar (4). The same height, colour, lower border and type as the
+   Explorer heading: the Top bar's lower edge continues the Explorer
+   heading's lower edge in one line across the screen, and the panel reads
+   as the right side's own heading. */
+.discussion-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--top-bar-height);
+  padding: 0 12px;
+  background: var(--notebook-bar-bg);
+  border-bottom: 1px solid var(--divider);
+  box-sizing: border-box;
+}
+
+.discussion-header-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discussion-header-activity {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Task U31b, 3-D1: the current Notebook row (2) stays at the top while a

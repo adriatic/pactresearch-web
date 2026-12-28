@@ -181,9 +181,9 @@ for (const width of [1512, 1440, 1280, 1080, 800]) {
 
     // Room above the composer: its box starts at least 10px below the
     // discussion name (it was 4px).
+    // Task U31j (5-D1): the name is the header panel's title, an h2.
     const nameBottom = await group
-      .locator("span")
-      .first()
+      .locator("[data-discussion-title]")
       .evaluate((el) => {
         const b = el.getBoundingClientRect();
         return b.y + b.height;

@@ -23,6 +23,8 @@ import { openAbout } from "./topBarHelpers";
 //   - 3-D1: a long list of discussions scrolls inside the Explorer, the
 //     Notebook row (2) staying in view.
 // U31B_SHOTS names a folder for the report's screenshots.
+// Task U31j (prototype P10) replaced the fixed-width unit's drag tests
+// with the divider's (1-D4, 1-D5), below.
 
 test.setTimeout(90_000);
 
@@ -82,64 +84,159 @@ async function drag(page: Page, from: { x: number; y: number }, dx: number) {
   await page.mouse.up();
 }
 
-async function centre(locator: ReturnType<Page["locator"]>) {
-  const box = (await locator.boundingBox())!;
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+// Task U31j (prototype P10), 1-D4 and 1-D5: the divider follows the
+// pointer both ways; dragged left, the Explorer narrows until it is gone
+// and the Notebook bar keeps its full width; dragged right, it stops
+// while the right side is still 480 pixels wide. Hiding the left side
+// happens only on purpose: a double-click on the divider or its «
+// button; the handle (») brings it back. Arrow keys move it; the width
+// is remembered.
+const NOTEBOOK_BAR = 112;
+const RIGHT_SIDE_MIN = 480;
+const DIVIDER = 6;
+const hideButton = (page: Page) =>
+  page.getByRole("button", { name: "Hide notebooks and Explorer" });
+const notebookBar = (page: Page) =>
+  page.getByRole("navigation", { name: "Notebooks" });
+
+// A point on the divider away from its « button (which sits at its
+// middle), where a user grabs it to drag.
+async function grip(page: Page) {
+  const box = (await edge(page).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + 150 };
 }
 
-test("dragging the Explorer's edge left shrinks the Notebook bar and the Explorer to a handle; dragging the handle right brings them back; remembered", async ({
+async function expectLeftWidth(page: Page, expected: number) {
+  await expect(unit(page)).toHaveAttribute("data-explorer-unit", "open");
+  await expect.poll(() => width(page, unit(page))).toBe(expected);
+  await expect(edge(page)).toHaveAttribute("aria-valuenow", String(expected));
+}
+
+test("1-D4, 1-D5: the divider follows the pointer both ways without jumps; the Notebook bar stays; the right side keeps 480 pixels; the width is remembered", async ({
   page,
   context,
 }) => {
-  const seeded = await seedSignedIn(context, { tag: "u31b-drag" });
+  const seeded = await seedSignedIn(context, { tag: "u31j-drag" });
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWorkspace(page, seeded);
   await expectOpen(page);
-  const openWorkWidth = await width(page, workArea(page));
 
-  // A short drag springs back: the unit keeps its fixed width.
-  await drag(page, await centre(edge(page)), -60);
-  await expectOpen(page);
-  // A drag to the right cannot widen it either (fixed width, 1-D1).
-  await drag(page, await centre(edge(page)), 200);
-  await expectOpen(page);
+  // Held down, the divider follows the pointer pixel for pixel, to the
+  // left and back to the right, with no spring and no jump.
+  const start = await grip(page);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (const dx of [-5, -20, -60, -61, -140, -90, -30, 0, 25, 70, 71, 150]) {
+    await page.mouse.move(start.x + dx, start.y);
+    await expect.poll(() => width(page, unit(page))).toBe(UNIT_WIDTH + dx);
+  }
+  // Far to the left: the Explorer is gone, the Notebook bar keeps its
+  // full width, the left side is not hidden.
+  await page.mouse.move(start.x - 600, start.y);
+  await expect.poll(() => width(page, unit(page))).toBe(NOTEBOOK_BAR);
+  await page.mouse.up();
+  await expectLeftWidth(page, NOTEBOOK_BAR);
+  await expect(notebookBar(page)).toBeInViewport();
+  expect(await width(page, notebookBar(page))).toBe(NOTEBOOK_BAR);
+  expect(await width(page, page.locator("[data-explorer-column]"))).toBe(0);
+  await expect(handle(page)).toHaveCount(0);
 
-  // Far enough to the left: both go, and the handle is left behind.
-  await drag(page, await centre(edge(page)), -300);
-  await expectShrunk(page);
-  expect(await width(page, workArea(page))).toBeGreaterThan(
-    openWorkWidth + UNIT_WIDTH - 30,
-  );
-  // The Top bar and the Composer take the freed width.
-  const header = page.locator("header[data-switch-ms]");
-  expect((await header.boundingBox())!.x).toBeLessThan(30);
+  // Far to the right: it stops while the right side is still 480 wide.
+  const viewport = page.viewportSize()!.width;
+  const max = viewport - RIGHT_SIDE_MIN - DIVIDER;
+  await drag(page, await grip(page), 1200);
+  await expectLeftWidth(page, max);
+  expect(await width(page, workArea(page))).toBe(RIGHT_SIDE_MIN);
+  // The divider is still within reach, and drags back.
+  await drag(page, await grip(page), -300);
+  await expectLeftWidth(page, max - 300);
 
   // Remembered in this browser.
   await openWorkspace(page, seeded);
-  await expectShrunk(page);
-
-  // Dragging the handle to the right brings both back.
-  await drag(page, await centre(handle(page)), 300);
-  await expectOpen(page);
-  await openWorkspace(page, seeded);
-  await expectOpen(page);
+  await expectLeftWidth(page, max - 300);
+  // A narrower window still leaves the right side its 480 pixels.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expectLeftWidth(page, 900 - RIGHT_SIDE_MIN - DIVIDER);
 
   await seeded.admin.auth.admin.deleteUser(seeded.userId);
 });
 
-test("the keyboard shrinks and brings back the unit: the edge and the handle take Enter, Space and the arrow keys", async ({
+test("1-D4, 1-D5: the left side is hidden only on purpose, by a double-click on the divider or its « button; the » handle brings it back at its width", async ({
   page,
   context,
 }) => {
-  const seeded = await seedSignedIn(context, { tag: "u31b-keys" });
+  const seeded = await seedSignedIn(context, { tag: "u31j-hide" });
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWorkspace(page, seeded);
+  await drag(page, await grip(page), -100);
+  await expectLeftWidth(page, UNIT_WIDTH - 100);
 
+  // Dragging, however far, never hides it (above); a double-click does.
+  const at = await grip(page);
+  await page.mouse.dblclick(at.x, at.y);
+  await expectShrunk(page);
+  await expect(handle(page)).toHaveText("»");
+  // Remembered.
+  await openWorkspace(page, seeded);
+  await expectShrunk(page);
+  // The handle brings it back, at the width it had.
+  await handle(page).click();
+  await expectLeftWidth(page, UNIT_WIDTH - 100);
+  await expect(edge(page)).toBeFocused();
+
+  // The « button on the divider hides it too.
+  await expect(hideButton(page)).toHaveText("«");
+  await expect(hideButton(page)).toBeInViewport();
+  const button = (await hideButton(page).boundingBox())!;
+  const divider = (await edge(page).boundingBox())!;
+  // On the divider: it straddles it.
+  expect(button.x).toBeLessThan(divider.x);
+  expect(button.x + button.width).toBeGreaterThan(divider.x + divider.width);
+  await hideButton(page).click();
+  await expectShrunk(page);
+  await expect(handle(page)).toBeFocused();
+  await handle(page).click();
+  await expectLeftWidth(page, UNIT_WIDTH - 100);
+  await openWorkspace(page, seeded);
+  await expectLeftWidth(page, UNIT_WIDTH - 100);
+
+  await seeded.admin.auth.admin.deleteUser(seeded.userId);
+});
+
+test("the keyboard: the arrow keys move the divider, Home and End go to either end, Enter hides the left side and the handle brings it back", async ({
+  page,
+  context,
+}) => {
+  const seeded = await seedSignedIn(context, { tag: "u31j-keys" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWorkspace(page, seeded);
+  const max = 1280 - RIGHT_SIDE_MIN - DIVIDER;
+
+  // The divider is reached with Tab like any other control.
+  await expect(edge(page)).toHaveAttribute("tabindex", "0");
+  await expect(edge(page)).toHaveAttribute("aria-valuemin", "112");
+  await expect(edge(page)).toHaveAttribute("aria-valuemax", String(max));
   await edge(page).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expectLeftWidth(page, UNIT_WIDTH - 16);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expectLeftWidth(page, UNIT_WIDTH + 64);
+  await page.keyboard.press("Home");
+  await expectLeftWidth(page, NOTEBOOK_BAR);
+  await page.keyboard.press("ArrowLeft");
+  await expectLeftWidth(page, NOTEBOOK_BAR);
+  await page.keyboard.press("End");
+  await expectLeftWidth(page, max);
+  await page.keyboard.press("ArrowRight");
+  await expectLeftWidth(page, max);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expectLeftWidth(page, max - 64);
+
   await page.keyboard.press("Enter");
   await expectShrunk(page);
   await expect(handle(page)).toBeFocused();
-  // Nothing inside the shrunk unit can take the focus (it is inert).
+  // Nothing inside the hidden left side can take the focus (it is inert).
   await expect(unit(page)).toHaveAttribute("inert", "");
   const entryTookFocus = await page
     .getByRole("navigation", { name: "Notebooks", includeHidden: true })
@@ -151,23 +248,16 @@ test("the keyboard shrinks and brings back the unit: the edge and the handle tak
     });
   expect(entryTookFocus).toBe(false);
   await handle(page).focus();
-
   await page.keyboard.press("Enter");
-  await expectOpen(page);
+  await expectLeftWidth(page, max - 64);
   await expect(edge(page)).toBeFocused();
-
   await page.keyboard.press("Space");
-  await expectShrunk(page);
-  await page.keyboard.press("Space");
-  await expectOpen(page);
-
-  await page.keyboard.press("ArrowLeft");
   await expectShrunk(page);
   await page.keyboard.press("ArrowRight");
-  await expectOpen(page);
+  await expectLeftWidth(page, max - 64);
 
-  // The edge is reached with Tab like any other control.
-  await expect(edge(page)).toHaveAttribute("tabindex", "0");
+  await openWorkspace(page, seeded);
+  await expectLeftWidth(page, max - 64);
 
   await seeded.admin.auth.admin.deleteUser(seeded.userId);
 });

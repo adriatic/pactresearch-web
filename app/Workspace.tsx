@@ -5,21 +5,22 @@ import { CopyToNotebookDialog, type CopyTarget } from "./CopyToNotebookDialog";
 import { isQuickQuestionsNotebook } from "@/lib/quickQuestions";
 import { useHistoryPlan } from "./useHistoryPlan";
 import type { ContextChoice } from "@/lib/historyPlan";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { controlWidth, movedIntoMore, type TopBarMovable } from "@/lib/topBar";
 import { ExplorerUnit } from "./ExplorerUnit";
 import { AboutDialog, type AboutBuild } from "./AboutDialog";
 import { openReportProblem } from "@/lib/reportProblem";
-import { EXPLORER_WIDTH } from "@/lib/explorerUnit";
 import { Explorer } from "./Explorer";
 import { NotebookBar, type NotebookBarEntry } from "./NotebookBar";
+import { sortForNotebookBar } from "@/lib/notebookBar";
 import {
-  readRememberedNotebookId,
-  rememberNotebookId,
-  sortForNotebookBar,
-} from "@/lib/notebookBar";
-import { Composer } from "./Composer";
+  isOwnNotebook,
+  readStartMemory,
+  rememberStart,
+  resolveStart,
+} from "@/lib/startNotebook";
+import { Composer, QUICK_QUESTION_HINT_LEAD } from "./Composer";
 import { ComposerSplit } from "./ComposerSplit";
 import { ComposerHeader } from "./ComposerHeader";
 import { DiscussionContent } from "./DiscussionContent";
@@ -143,8 +144,11 @@ export function Workspace({
   // or by making it), remembered in this browser only (decision 8 of the
   // brief: no database change). The Explorer decides which notebook is
   // current from its own data and reports it back with the list.
+  // Task U31j (12-D6): the start is the own notebook selected last
+  // (lib/startNotebook.ts), settled once the Explorer's first load is in
+  // (applyStart below).
   const [chosenNotebookId, setChosenNotebookId] = useState<string | null>(
-    readRememberedNotebookId,
+    () => readStartMemory()?.notebookId ?? null,
   );
   const [barNotebooks, setBarNotebooks] = useState<NotebookBarEntry[] | null>(
     null,
@@ -153,8 +157,33 @@ export function Workspace({
     null,
   );
   function chooseNotebook(notebookId: string) {
+    userActedRef.current = true;
     setChosenNotebookId(notebookId);
-    rememberNotebookId(notebookId);
+  }
+  // Task U31j (12-D6). Set by anything the user picks or makes; once set,
+  // the first load no longer moves the selection.
+  const userActedRef = useRef(false);
+  const [startApplied, setStartApplied] = useState(false);
+  function applyStart(
+    notebooks: NotebookBarEntry[],
+    discussions: { id: string; notebook_id: string }[],
+  ) {
+    setStartApplied(true);
+    if (userActedRef.current) return;
+    const start = resolveStart(notebooks, discussions, readStartMemory());
+    // Only an own notebook is pinned. With none (Quick questions opens as
+    // the fallback), nothing is: the Explorer's own fallback then lets a
+    // notebook made or imported next become current, as before U31j.
+    const startNotebook = notebooks.find((n) => n.id === start.notebookId);
+    if (startNotebook && isOwnNotebook(startNotebook)) {
+      setChosenNotebookId(startNotebook.id);
+      setSelectedNotebookId(startNotebook.id);
+    } else {
+      setChosenNotebookId(null);
+    }
+    if (start.discussionId !== activeDiscussionId) {
+      setActiveDiscussionId(start.discussionId);
+    }
   }
   // Bumped whenever a discussion is created or a notebook is deleted, so
   // Explorer's effect refetches — it doesn't otherwise depend on anything
@@ -173,6 +202,30 @@ export function Workspace({
   const [showSettings, setShowSettings] = useState(false);
 
   const execution = useDiscussionExecution(activeDiscussionId);
+
+  // Task U31j (12-D6): remember the own notebook in use and the discussion
+  // open in it, for the next start. Quick questions and Tutorials are
+  // never written, so selecting one leaves the memory as it was. Not
+  // before the start is settled, so the first frames cannot overwrite it.
+  const openDiscussionNotebookId = execution.notebookId;
+  useEffect(() => {
+    if (!startApplied || !currentNotebookId || !barNotebooks) return;
+    const notebook = barNotebooks.find((n) => n.id === currentNotebookId);
+    if (!notebook || !isOwnNotebook(notebook)) return;
+    rememberStart({
+      notebookId: currentNotebookId,
+      discussionId:
+        activeDiscussionId && openDiscussionNotebookId === currentNotebookId
+          ? activeDiscussionId
+          : null,
+    });
+  }, [
+    startApplied,
+    currentNotebookId,
+    barNotebooks,
+    activeDiscussionId,
+    openDiscussionNotebookId,
+  ]);
 
   // Task D17i. Refine with AI's unsent message, held here so closing
   // Notebook settings (for example to fix a refused key in Account → Keys)
@@ -224,6 +277,7 @@ export function Workspace({
   useVisibleViewportHeight();
 
   function handleDiscussionCreated(discussionId: string) {
+    userActedRef.current = true;
     setGoneNotice(null);
     setActiveDiscussionId(discussionId);
     setDiscussionListRefetchToken((t) => t + 1);
@@ -280,6 +334,9 @@ export function Workspace({
     { fromDrop = false }: { fromDrop?: boolean } = {},
   ) {
     if (!files.length || importProgress) return;
+    // Task U31j (12-D6): an import before the first load is in counts as
+    // the user's own action; the start no longer moves the selection.
+    userActedRef.current = true;
     setImportSummary(null);
     setImportProgress({ done: 0, total: files.length });
     const outcomes = await importPactFiles(
@@ -819,7 +876,14 @@ export function Workspace({
               />
               <div
                 data-explorer-column
-                style={{ width: EXPLORER_WIDTH, flexShrink: 0, height: "100%" }}
+                // Task U31j (1-D4): the Explorer takes what the divider
+                // leaves beside the Notebook bar, down to nothing.
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  height: "100%",
+                }}
               >
                 <TouchScroll>
                   <Explorer
@@ -842,6 +906,7 @@ export function Workspace({
                     onCopyToNotebook={(discussionId, name) =>
                       setCopyTarget({ discussionId, name })
                     }
+                    onFirstLoad={applyStart}
                     onNotebooksChange={(notebooks, current) => {
                       setBarNotebooks(notebooks);
                       setCurrentNotebookId(current);
@@ -1170,6 +1235,10 @@ export function Workspace({
                       if (canRun) runWithChoice();
                     }}
                     placeholderOverride={followUpHint}
+                    // Task U31j (12-D7): Quick questions' own hint.
+                    placeholderLead={
+                      openIsQuick ? QUICK_QUESTION_HINT_LEAD : null
+                    }
                     focusToken={composerFocusToken}
                     onNaturalHeightChange={setComposerNaturalHeight}
                     // Task U31h (U31g-D4 b): an answered quick question's

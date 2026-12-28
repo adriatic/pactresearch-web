@@ -1,35 +1,79 @@
 // Task U31b, decisions 1-D1 and 1-D2 (design article "pact-web
-// redesign"): the Notebook bar (10) and the Explorer (1) are one unit of
-// fixed width, shrunk away together and brought back. Whether it is
-// shrunk is remembered in this browser only.
+// redesign"): the Notebook bar (10) and the Explorer (1) form the left
+// side, hidden together and brought back. Task U31j, 1-D4 and 1-D5: the
+// divider between the left side and the right side follows the pointer.
+// Dragged left, the Explorer narrows until it is gone while the Notebook
+// bar keeps its full width; dragged right, it stops while the right side
+// is still RIGHT_SIDE_MIN wide. Hiding the whole left side happens only
+// on purpose (a double-click on the divider or its « button). Both the
+// width and whether the left side is hidden are remembered in this
+// browser only.
 
 export const NOTEBOOK_BAR_WIDTH = 112;
 export const EXPLORER_WIDTH = 280;
+/** The left side's width until the divider is first moved. */
 export const UNIT_WIDTH = NOTEBOOK_BAR_WIDTH + EXPLORER_WIDTH;
+/** The narrowest left side: the Notebook bar alone (1-D4). */
+export const LEFT_MIN = NOTEBOOK_BAR_WIDTH;
+/** The right side never gets narrower than this by dragging (1-D5). */
+export const RIGHT_SIDE_MIN = 480;
+/** The divider's own width (globals.css, .explorer-unit-edge). */
+export const DIVIDER_WIDTH = 6;
+/** One arrow key press moves the divider this far; with Shift, KEY_STEP_BIG. */
+export const KEY_STEP = 16;
+export const KEY_STEP_BIG = 64;
 
 export const UNIT_COLLAPSED_STORAGE_KEY = "pact:explorerUnit:collapsed";
+export const UNIT_WIDTH_STORAGE_KEY = "pact:explorerUnit:width";
 
-/**
- * Where a drag of the edge (or of the handle) leaves the unit. `start` is
- * the unit's width when the drag began (UNIT_WIDTH or 0), `dx` how far the
- * pointer moved (negative is to the left). A drag of more than a third of
- * the unit's width changes the state; a shorter one springs back.
- */
-export function collapsedAfterDrag(collapsed: boolean, dx: number): boolean {
-  const threshold = UNIT_WIDTH / 3;
-  if (!collapsed && dx < -threshold) return true;
-  if (collapsed && dx > threshold) return false;
-  return collapsed;
+/** The widest left side a window of this width allows. */
+export function leftMax(windowWidth: number): number {
+  return Math.max(LEFT_MIN, windowWidth - RIGHT_SIDE_MIN - DIVIDER_WIDTH);
 }
 
-/** The unit's live width while the pointer is held down. */
-export function widthDuringDrag(collapsed: boolean, dx: number): number {
-  const start = collapsed ? 0 : UNIT_WIDTH;
-  return Math.min(UNIT_WIDTH, Math.max(0, start + dx));
+/** A width kept between the Notebook bar alone and leftMax. */
+export function clampLeftWidth(width: number, windowWidth: number): number {
+  return Math.round(Math.min(leftMax(windowWidth), Math.max(LEFT_MIN, width)));
+}
+
+/** The width under the pointer: the width at the drag's start plus how far it moved. */
+export function widthDuringDrag(
+  start: number,
+  dx: number,
+  windowWidth: number,
+): number {
+  return clampLeftWidth(start + dx, windowWidth);
+}
+
+/** The width after an arrow key (or Home, End) on the divider; null for other keys. */
+export function widthAfterKey(
+  key: string,
+  shift: boolean,
+  width: number,
+  windowWidth: number,
+): number | null {
+  const step = shift ? KEY_STEP_BIG : KEY_STEP;
+  switch (key) {
+    case "ArrowLeft":
+      return clampLeftWidth(width - step, windowWidth);
+    case "ArrowRight":
+      return clampLeftWidth(width + step, windowWidth);
+    case "Home":
+      return LEFT_MIN;
+    case "End":
+      return leftMax(windowWidth);
+    default:
+      return null;
+  }
 }
 
 const listeners = new Set<() => void>();
-let memoryFallback: boolean | null = null;
+let collapsedFallback: boolean | null = null;
+let widthFallback: number | null = null;
+
+function notify() {
+  listeners.forEach((l) => l());
+}
 
 export function readUnitCollapsed(): boolean {
   if (typeof window === "undefined") return false;
@@ -48,16 +92,38 @@ export function writeUnitCollapsed(collapsed: boolean): void {
     );
   } catch {
     // Storage refused: the state still changes, for this page only.
-    memoryFallback = collapsed;
+    collapsedFallback = collapsed;
   }
-  listeners.forEach((l) => l());
+  notify();
 }
 
 export function unitCollapsedSnapshot(): boolean {
-  return memoryFallback ?? readUnitCollapsed();
+  return collapsedFallback ?? readUnitCollapsed();
 }
 
-export function subscribeUnitCollapsed(listener: () => void): () => void {
+/** The remembered width, not yet fitted to the window; UNIT_WIDTH if none. */
+export function readUnitWidth(): number {
+  if (widthFallback !== null) return widthFallback;
+  if (typeof window === "undefined") return UNIT_WIDTH;
+  try {
+    const raw = window.localStorage.getItem(UNIT_WIDTH_STORAGE_KEY);
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : UNIT_WIDTH;
+  } catch {
+    return UNIT_WIDTH;
+  }
+}
+
+export function writeUnitWidth(width: number): void {
+  try {
+    window.localStorage.setItem(UNIT_WIDTH_STORAGE_KEY, String(width));
+  } catch {
+    widthFallback = width;
+  }
+  notify();
+}
+
+export function subscribeUnit(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

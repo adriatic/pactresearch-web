@@ -149,35 +149,19 @@ export function ComposerHeader({
     // Playwright's strict mode. Deliberately not a data-testid either --
     // this repo has no such convention (zero occurrences in app/ or
     // e2e/), and an accessible name is the better hook regardless.
+    //
+    // Task U31j (5-D1): the right side's header panel, the same height and
+    // colour as the left side's "Explorer" heading (globals.css,
+    // .discussion-header). Its title is the open discussion's name itself
+    // (in Quick questions, the quick question's name); its last activity
+    // and run time stay at the right.
     <div
       role="group"
       aria-label="Active discussion"
-      style={{
-        flexShrink: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 12,
-        // 12px horizontal, not the original 8px: task 44 item B gave the
-        // composer directly below and the response panel a 12px inset,
-        // and this row sits immediately above the composer -- leaving it
-        // at 8px would have put the discussion name a few pixels left of
-        // the prompt text it labels.
-        //
-        // Task 85: 10px below rather than 4px, so the composer's box does
-        // not sit right against this row.
-        padding: "6px 12px 10px",
-        fontSize: "0.9em",
-      }}
+      className="discussion-header"
+      data-discussion-header
     >
-      <span
-        style={{
-          fontWeight: "bold",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
+      <h2 className="discussion-header-title" data-discussion-title>
         {/* "Loading..." rather than falling back to the raw discussionId
             -- persistence audit finding E, whose rationale moved here
             with the name itself (task 38) when DiscussionContent's own
@@ -187,7 +171,7 @@ export function ComposerHeader({
         {discussionId
           ? (discussionName ?? "Loading...")
           : "No discussion selected"}
-      </span>
+      </h2>
       {/* Task 55c. Timestamp AND total, which is what was originally
           asked for -- "Last activity 28 Sep 14:32 · 2m 14s", or
           "No runs yet" / "Not measured" when there is nothing real to
@@ -202,16 +186,7 @@ export function ComposerHeader({
           on a switch or a completed run, so it needs no live region to
           be noticed. */}
       {discussionId && activitySummary && (
-        <span
-          style={{
-            color: "var(--text-muted)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {activitySummary}
-        </span>
+        <span className="discussion-header-activity">{activitySummary}</span>
       )}
       {/* Task 85 put the run status on the right. Task U31c (6-D1) moved
           its dot, and the role="status" that read it out, to the Notebook

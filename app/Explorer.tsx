@@ -173,6 +173,7 @@ export function Explorer({
   onNewQuickQuestion,
   quickBusy,
   onCopyToNotebook,
+  onFirstLoad,
 }: {
   activeDiscussionId: string | null;
   // The notebook NotebookCreator's "Add a discussion to this notebook"
@@ -236,6 +237,9 @@ export function Explorer({
   // A new quick question is being made: its button is off meanwhile.
   quickBusy: boolean;
   onCopyToNotebook: (discussionId: string, name: string) => void;
+  // Task U31j (12-D6): once, after the first successful load, every
+  // notebook and discussion, so the work area can pick where to start.
+  onFirstLoad?: (notebooks: Notebook[], discussions: Discussion[]) => void;
 }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
@@ -390,6 +394,16 @@ export function Explorer({
     onNotebooksChange(notebooks, currentNotebookId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notebooks, treeLoadVersion, currentNotebookId]);
+
+  // Task U31j (12-D6): the first load decides where pact-web starts.
+  const firstLoadReported = useRef(false);
+  useEffect(() => {
+    if (treeLoadVersion === 0 || firstLoadReported.current) return;
+    if (!Array.isArray(notebooks) || !Array.isArray(discussions)) return;
+    firstLoadReported.current = true;
+    onFirstLoad?.(notebooks, discussions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeLoadVersion]);
 
   // Task 91. After each load (and a local change), tell the work area how
   // many notebooks there are. Not before the first load: until then the

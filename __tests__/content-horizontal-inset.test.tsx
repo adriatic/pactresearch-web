@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { DiscussionContent } from "@/app/DiscussionContent";
 import { ComposerHeader } from "@/app/ComposerHeader";
 
@@ -39,8 +41,16 @@ describe("horizontal content inset", () => {
         isRunning={false}
       />,
     );
+    // Task U31j (5-D1): the header panel's look moved into globals.css
+    // (.discussion-header), shared with nothing else; its inset is read
+    // from there.
     const row = document.querySelector('[role="group"]') as HTMLElement;
-    expect(row.style.paddingLeft).toBe(INSET);
-    expect(row.style.paddingRight).toBe(INSET);
+    expect(row.classList.contains("discussion-header")).toBe(true);
+    const css = readFileSync(
+      path.join(process.cwd(), "app/globals.css"),
+      "utf8",
+    );
+    const rule = css.match(/\.discussion-header \{([^}]*)\}/)![1];
+    expect(rule).toMatch(new RegExp(`padding: 0 ${INSET};`));
   });
 });

@@ -145,6 +145,65 @@ describe("findLatestDiscussion", () => {
     expect(rows).toHaveLength(2);
   });
 
+  // Task U31j (12-D6): pact-web never opens on a quick question.
+  test("skips discussions in a built-in notebook (Quick questions), however new", async () => {
+    const { userId, client } = await createSignedInUser();
+    const { data: own } = await admin
+      .from("notebooks")
+      .insert({ user_id: userId, name: "Own notebook" })
+      .select()
+      .single();
+    const { data: quick } = await admin
+      .from("notebooks")
+      .insert({
+        user_id: userId,
+        name: "Quick questions",
+        is_system: true,
+        category: "quick_questions",
+      })
+      .select()
+      .single();
+    const { data: ownDiscussion } = await admin
+      .from("discussions")
+      .insert({
+        notebook_id: own!.id,
+        user_id: userId,
+        name: "Own discussion",
+        created_at: "2026-09-07T00:01:00Z",
+      })
+      .select()
+      .single();
+    await admin.from("discussions").insert({
+      notebook_id: quick!.id,
+      user_id: userId,
+      name: "A quick question",
+      created_at: "2026-09-07T00:05:00Z",
+    });
+
+    expect(await findLatestDiscussion(client, userId)).toBe(ownDiscussion!.id);
+  });
+
+  test("returns null when the only discussions are quick questions", async () => {
+    const { userId, client } = await createSignedInUser();
+    const { data: quick } = await admin
+      .from("notebooks")
+      .insert({
+        user_id: userId,
+        name: "Quick questions",
+        is_system: true,
+        category: "quick_questions",
+      })
+      .select()
+      .single();
+    await admin.from("discussions").insert({
+      notebook_id: quick!.id,
+      user_id: userId,
+      name: "A quick question",
+    });
+
+    expect(await findLatestDiscussion(client, userId)).toBeNull();
+  });
+
   test("returns null and creates nothing when the user has no discussions", async () => {
     const { userId, client } = await createSignedInUser();
 

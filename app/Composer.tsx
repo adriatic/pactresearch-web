@@ -68,12 +68,15 @@ const ALLOWED_IMAGE_MIME_TYPES = [
 // editor itself is client-only (immediatelyRender: false). That keeps
 // navigator out of the server render path entirely, so this can never
 // contribute a hydration mismatch.
-function placeholderText(): string {
+// Task U31j (12-D7): in Quick questions the hint's first words read "Ask
+// a quick question" in place of "Enter prompt"; the rest is the same.
+export const QUICK_QUESTION_HINT_LEAD = "Ask a quick question";
+function placeholderText(lead = "Enter prompt"): string {
   const isApple =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
   const mod = isApple ? "Cmd" : "Ctrl";
-  return `Enter prompt — ${mod}+V to paste image, ${mod}+Enter to send`;
+  return `${lead} — ${mod}+V to paste image, ${mod}+Enter to send`;
 }
 
 // The Placeholder extension renders nothing on its own -- it only adds
@@ -154,6 +157,7 @@ export function Composer({
   onContentChange,
   onSubmit,
   placeholderOverride,
+  placeholderLead = null,
   focusToken,
   onNaturalHeightChange,
   readOnly = false,
@@ -178,6 +182,9 @@ export function Composer({
   // Task 49. When set, replaces the standard hint with the follow-up
   // question the user is replying to. Null restores the normal hint.
   placeholderOverride: string | null;
+  // Task U31j (12-D7). When set, the standard hint's first words
+  // ("Enter prompt"); Quick questions passes QUICK_QUESTION_HINT_LEAD.
+  placeholderLead?: string | null;
   // Bumped by Workspace to request focus. A counter rather than a
   // boolean so two Continue clicks in a row both focus, and an
   // imperative ref handle is avoided for what is really just "this
@@ -226,6 +233,10 @@ export function Composer({
   useEffect(() => {
     placeholderOverrideRef.current = placeholderOverride;
   }, [placeholderOverride]);
+  const placeholderLeadRef = useRef(placeholderLead);
+  useEffect(() => {
+    placeholderLeadRef.current = placeholderLead;
+  }, [placeholderLead]);
 
   const onSubmitRef = useRef(onSubmit);
   useEffect(() => {
@@ -322,7 +333,9 @@ export function Composer({
       // render's value forever.
       // eslint-disable-next-line react-hooks/refs
       Placeholder.configure({
-        placeholder: () => placeholderOverrideRef.current ?? placeholderText(),
+        placeholder: () =>
+          placeholderOverrideRef.current ??
+          placeholderText(placeholderLeadRef.current ?? undefined),
       }),
       // onPaste/onDrop are native DOM event listeners ProseMirror's own
       // plugin system wires up once the view mounts; they only ever fire
@@ -413,7 +426,7 @@ export function Composer({
   useEffect(() => {
     if (!editor) return;
     editor.view.dispatch(editor.view.state.tr);
-  }, [editor, placeholderOverride]);
+  }, [editor, placeholderOverride, placeholderLead]);
 
   // Task U31h (U31g-D4 b). Switched without an update event (the second
   // argument), so making the box read-only never fires onContentChange
