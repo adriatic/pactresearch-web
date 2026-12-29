@@ -172,7 +172,9 @@ async function insertDiscussion(
 async function readQuickQuestion(supabase: Supabase, discussionId: string) {
   const { data, error } = await supabase
     .from("discussions")
-    .select("id, name, notebook_id, notebooks(is_system, category)")
+    .select(
+      "id, name, notebook_id, total_time_ms, notebooks(is_system, category)",
+    )
     .eq("id", discussionId)
     .maybeSingle();
   if (error) throw error;
@@ -182,7 +184,12 @@ async function readQuickQuestion(supabase: Supabase, discussionId: string) {
     category: string | null;
   } | null;
   if (!isQuickQuestionsNotebook(notebook)) return null;
-  return data as { id: string; name: string; notebook_id: string };
+  return data as {
+    id: string;
+    name: string;
+    notebook_id: string;
+    total_time_ms: number | null;
+  };
 }
 
 // Copies each picture of a prompt into the new discussion's own folder,
@@ -249,16 +256,27 @@ async function readThread(
 }
 
 // Copies the thread into a new discussion of `notebookId`, named after the
-// quick question; removes what it made if any step fails.
+// quick question; removes what it made if any step fails. Task U31l
+// (3-D6): the copy also carries the quick question's measured run time,
+// so the notebook's and the discussion's labels count the copied answers
+// (with the copied rows themselves, see activityRollup.ts).
 async function copyThread(
   supabase: Supabase,
   userId: string,
   notebookId: string,
   name: string,
   thread: ThreadTurn[],
+  totalTimeMs: number,
 ) {
   const discussion = await insertDiscussion(supabase, userId, notebookId, name);
   try {
+    if (totalTimeMs > 0) {
+      const { error: timeError } = await supabase
+        .from("discussions")
+        .update({ total_time_ms: totalTimeMs })
+        .eq("id", discussion.id);
+      if (timeError) throw timeError;
+    }
     const rows = [];
     for (const turn of thread) {
       rows.push({
@@ -555,6 +573,7 @@ async function handlePost(request: Request) {
         target.id,
         question.name,
         thread,
+        question.total_time_ms ?? 0,
       );
     } catch (copyError) {
       // Leave nothing half made.
@@ -615,6 +634,7 @@ async function handlePost(request: Request) {
         made.id as string,
         question.name,
         thread,
+        question.total_time_ms ?? 0,
       );
     } catch (copyError) {
       await supabase.from("notebooks").delete().eq("id", made.id);

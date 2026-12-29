@@ -53,8 +53,8 @@ const LIGHT_KNOWN_BELOW: { fg: string; bg?: string; why: string }[] = [
   },
   {
     fg: "#e05252",
-    bg: "#dbe9ff",
-    why: "Task U31c: --status-running, the running dot on the selected Notebook row (3.1:1; a shape, so above WCAG's 3:1 for non-text; question U31c-D4)",
+    bg: "#ffffff",
+    why: "Task U31c: --status-running, the running dot on the Notebook row (3.8:1 since task U31l (3-D5) moved the band off that row, 3.1:1 on it before; a shape, so above WCAG's 3:1 for non-text; question U31c-D4)",
   },
 ];
 

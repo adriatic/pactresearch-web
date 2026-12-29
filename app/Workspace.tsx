@@ -417,6 +417,10 @@ export function Workspace({
   function handleNotebookDeleted(
     notebookId: string,
     deletedDiscussionIds: string[],
+    remaining?: {
+      notebooks: NotebookBarEntry[];
+      discussions: { id: string; notebook_id: string }[];
+    },
   ) {
     setGoneNotice(null);
     if (
@@ -424,6 +428,35 @@ export function Workspace({
       deletedDiscussionIds.includes(activeDiscussionId)
     ) {
       setActiveDiscussionId(null);
+    }
+    // Task U31l (12-D6): the current notebook deleted, the next one is the
+    // one pact-web would start with (the memory aside): the own notebook
+    // of the newest discussion outside Quick questions; else the newest
+    // own notebook; Quick questions only with no own notebook left. No
+    // discussion opens, as before (task 95's fresh start); the next start
+    // opens that notebook's newest discussion. Before, the newest notebook
+    // became current whatever its discussions, and was remembered as the
+    // start.
+    if (remaining && currentNotebookId === notebookId) {
+      const next = resolveStart(
+        remaining.notebooks,
+        remaining.discussions,
+        null,
+      );
+      const nextNotebook = remaining.notebooks.find(
+        (n) => n.id === next.notebookId,
+      );
+      if (nextNotebook && isOwnNotebook(nextNotebook)) {
+        setChosenNotebookId(nextNotebook.id);
+        setSelectedNotebookId(nextNotebook.id);
+        setActiveDiscussionId(null);
+      } else {
+        setChosenNotebookId(null);
+        setActiveDiscussionId(null);
+        if (selectedNotebookId === notebookId) setSelectedNotebookId(null);
+      }
+      setDiscussionListRefetchToken((t) => t + 1);
+      return;
     }
     // The deleted notebook can't stay the selected target for "Add a
     // discussion to this notebook" -- NotebookCreator's own render-time

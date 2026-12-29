@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { FROM_QUICK_QUESTIONS_CELL_TYPE } from "@/lib/quickQuestions";
 
 // Task 55b part 2. Derived activity rollups for a discussion and for a
 // notebook.
@@ -21,7 +22,8 @@ export interface ActivityRollup {
   // Rows in execution_timings. NOT the number of visible responses: a
   // row is written for every run past the execution lock, including ones
   // that produced nothing (in production, 24 timing rows against 13
-  // responses). Do not label this "responses".
+  // responses). Do not label this "responses". Task U31l (3-D6): plus
+  // the answers copied in from Quick questions, which were runs there.
   runCount: number;
   // ISO timestamps. firstActivity falls back to the container's own
   // created_at, so it is never null for a real discussion or notebook;
@@ -88,15 +90,34 @@ async function spanFor(
   };
 }
 
+// Task U31l (3-D6): answers copied in from Quick questions (by New
+// notebook from this or Copy to notebook) were runs there, and count as
+// runs here. Only a label: the copies have no execution_timings rows,
+// and nothing but this count reads them as runs.
+async function copiedAnswerCount(
+  supabase: SupabaseClient,
+  discussionIds: string[],
+): Promise<number> {
+  if (discussionIds.length === 0) return 0;
+  const { count, error } = await supabase
+    .from("responses")
+    .select("id", { count: "exact", head: true })
+    .in("discussion_id", discussionIds)
+    .eq("cell_type", FROM_QUICK_QUESTIONS_CELL_TYPE);
+  if (error) throw error;
+  return count ?? 0;
+}
+
 async function rollupFor(
   supabase: SupabaseClient,
   discussionIds: string[],
   createdAt: string,
   totalTimeMs: number,
 ): Promise<ActivityRollup> {
-  const [responses, runs] = await Promise.all([
+  const [responses, runs, copied] = await Promise.all([
     spanFor(supabase, "responses", discussionIds),
     spanFor(supabase, "execution_timings", discussionIds),
+    copiedAnswerCount(supabase, discussionIds),
   ]);
 
   const firstActivity = earliest(createdAt, responses.first, runs.first);
@@ -111,7 +132,7 @@ async function rollupFor(
 
   return {
     totalTimeMs,
-    runCount: runs.count,
+    runCount: runs.count + copied,
     firstActivity,
     lastActivity,
     hasUnmeasuredActivity,

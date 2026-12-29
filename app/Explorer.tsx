@@ -227,6 +227,9 @@ export function Explorer({
   onNotebookDeleted: (
     notebookId: string,
     deletedDiscussionIds: string[],
+    // Task U31l (12-D6): what is left, in the orders /api/notebooks and
+    // /api/discussions give, so the next notebook follows the start rule.
+    remaining?: { notebooks: Notebook[]; discussions: Discussion[] },
   ) => void;
   onDiscussionDeleted: (discussionId: string) => void;
   // Task 54. The header shows the active discussion's name, so a
@@ -553,7 +556,12 @@ export function Explorer({
 
     if (response.ok) {
       setDeleteTarget(null);
-      onNotebookDeleted(notebookId, deletedDiscussionIds);
+      onNotebookDeleted(notebookId, deletedDiscussionIds, {
+        notebooks: (Array.isArray(notebooks) ? notebooks : []).filter(
+          (n) => n.id !== notebookId,
+        ),
+        discussions: discussions.filter((d) => d.notebook_id !== notebookId),
+      });
       return null;
     }
     if (response.status === 409) {
@@ -1104,12 +1112,9 @@ export function Explorer({
 
           if (data.kind === "notebook") {
             const isExpanded = item.isExpanded();
-            // Same kind of signal as a discussion's bold "active" text,
-            // but a background rather than font-weight -- notebook names
-            // render as an <h3>, already bold by default, so font-weight
-            // alone wouldn't be visible here the way it is on a
-            // discussion's plain <span>.
-            const isSelected = data.notebookId === selectedNotebookId;
+            // Task U31l (3-D5): no highlight band here any more. The band
+            // sits on the open discussion's row; the Notebook row (2) is
+            // marked as the current notebook by its name and status dot.
             // Empty string when the rollup has not arrived yet, which
             // renders nothing rather than a flash of "No runs yet" that
             // then changes its mind.
@@ -1129,9 +1134,7 @@ export function Explorer({
                   cursor: "pointer",
                   // Opaque, not transparent (task U31b): the row is
                   // sticky, and discussions scroll under it.
-                  background: isSelected
-                    ? "var(--selected)"
-                    : "var(--background)",
+                  background: "var(--background)",
                 }}
               >
                 <span
@@ -1327,6 +1330,10 @@ export function Explorer({
                   : rowProps.onClick
               }
               data-follow-ups={data.quick ? data.followUps : undefined}
+              // Task U31l (3-D5): the open discussion's row (and in Quick
+              // questions the open quick question's row) carries the
+              // blue highlight band, as well as its bold name.
+              data-open={isActive ? "true" : undefined}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -1334,6 +1341,7 @@ export function Explorer({
                 padding: `2px 8px 2px ${paddingLeft}px`,
                 cursor: "pointer",
                 fontWeight: isActive ? "bold" : "normal",
+                background: isActive ? "var(--selected)" : undefined,
               }}
             >
               {data.quick && (

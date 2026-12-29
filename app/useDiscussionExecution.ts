@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import type { ContextChoice } from "@/lib/historyPlan";
+import { FROM_QUICK_QUESTIONS_CELL_TYPE } from "@/lib/quickQuestions";
 import { rememberLeftOut, withRememberedLeftOut } from "@/lib/leftOutMemory";
 import {
   EMPTY_DOC,
@@ -83,10 +84,15 @@ function discussionOwnContent(
 // back to the last-run cell's own prompt" behavior: a cell's
 // prompt_content wins if it has one (a cell created by the rich
 // composer), else its plain prompt_text is wrapped the same way.
+//
+// Task U31l (U31k-D10 b): not when the last cell was copied in from Quick
+// questions (New notebook from this, Copy to notebook). That prompt was
+// asked and answered there; the copy opens ready for the next prompt.
 function lastCellContent(
   lastCell: PastResponse | undefined,
 ): RichContent | null {
   if (!lastCell) return null;
+  if (lastCell.cell_type === FROM_QUICK_QUESTIONS_CELL_TYPE) return null;
   if (lastCell.prompt_content) return lastCell.prompt_content;
   if (lastCell.prompt_text) return plainTextToDoc(lastCell.prompt_text);
   return null;
