@@ -250,7 +250,7 @@ test("Run lives in the header, is the page's only Run control, and runs the sele
   // The invariant worth keeping is that the run finished cleanly rather
   // than sticking, which is what the label check and the enabled state
   // now say together.
-  await expect(headerRun).not.toHaveText("Running...");
+  await expect(headerRun).not.toHaveText("Running…");
   await expect(headerRun).toBeEnabled();
   await expect(prompt).toHaveText(promptText);
 

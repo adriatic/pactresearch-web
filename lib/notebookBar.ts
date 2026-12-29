@@ -93,3 +93,7 @@ export function rememberNotebookId(notebookId: string): void {
     // Storage refused (private mode, quota): the choice lasts this page only.
   }
 }
+
+// Task U31m (2-D3): while a Run is going the notebook cannot be changed;
+// what would change it says why, on hover and to a screen reader.
+export const WAIT_FOR_RUN = "Wait until the Run ends";

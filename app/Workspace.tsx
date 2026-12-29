@@ -934,6 +934,19 @@ export function Workspace({
   const settingsDisabled =
     !activeDiscussionId || !execution.notebookId || openIsQuick;
 
+  // Task U31m (2-D2): pact-web's own state, shown by the dot in the Run
+  // button: running while a Run is going in this tab, or in another tab
+  // or window (the execution lock, polled by the Explorer every 3
+  // seconds). The lock is taken as released the moment this tab's own
+  // Run ends, so the button does not stay "Running…" until the next poll.
+  const [lockDiscussionId, setLockDiscussionId] = useState<string | null>(null);
+  const [ownRunSeen, setOwnRunSeen] = useState(execution.loading);
+  if (ownRunSeen !== execution.loading) {
+    setOwnRunSeen(execution.loading);
+    if (!execution.loading) setLockDiscussionId(null);
+  }
+  const pactRunning = execution.loading || lockDiscussionId !== null;
+
   const canRun =
     !execution.loading &&
     // A provider switch is saved before the next run, so the run goes
@@ -961,6 +974,7 @@ export function Workspace({
         onOpenKeys={openAccountKeys}
       />
       <CopyToNotebookDialog
+        running={pactRunning}
         target={copyTarget}
         notebooks={ownNotebooks}
         onCancel={() => setCopyTarget(null)}
@@ -971,6 +985,7 @@ export function Workspace({
         }}
       />
       <NewNotebookDialog
+        running={pactRunning}
         open={showNewNotebook}
         onClose={() => setShowNewNotebook(false)}
         onNotebookCreated={handleNotebookCreated}
@@ -1034,6 +1049,7 @@ export function Workspace({
                 currentNotebookId={currentNotebookId}
                 onChoose={handleNotebookChosenInBar}
                 onNewNotebook={openNewNotebook}
+                running={pactRunning}
               />
               <div
                 data-explorer-column
@@ -1072,6 +1088,8 @@ export function Workspace({
                     }
                     onSelectFollowUp={handleFollowUpSelected}
                     onFirstLoad={applyStart}
+                    onExecutingChange={setLockDiscussionId}
+                    pactRunning={pactRunning}
                     onNotebooksChange={(notebooks, current) => {
                       setBarNotebooks(notebooks);
                       setCurrentNotebookId(current);
@@ -1135,6 +1153,9 @@ export function Workspace({
           >
             {/* Task 95: pressing New Notebook clears the notice too,
                 even if the dialog is then cancelled. */}
+            {/* Task U31m (2-D3): during a Run the dialog still opens
+                (Refine with AI works, task 98); its Create notebook waits
+                until the Run ends (NewNotebookDialog.tsx). */}
             <button
               type="button"
               className="top-bar-control"
@@ -1148,14 +1169,41 @@ export function Workspace({
                 execution.content is the same live state the composer's
                 editor is bound to. This is the sole run trigger — see
                 Composer.tsx for why the composer has none of its own. */}
+            {/* Task U31m (2-D2): the running/idle dot, before the word:
+                green and "Run" when pact-web is idle, red and "Running…"
+                while a Run is going, here or in another tab. Enabled and
+                disabled as before (canRun); while this tab's own Run
+                holds it disabled it is not dimmed, so the red dot reads
+                as red (globals.css). */}
             <button
               type="button"
-              className="top-bar-control"
+              className="top-bar-control top-bar-run"
               onClick={runWithChoice}
               disabled={!canRun}
+              data-running={pactRunning ? "true" : undefined}
             >
-              {execution.loading ? "Running..." : "Run"}
+              <span
+                aria-hidden="true"
+                className="run-status-dot"
+                data-status-dot={pactRunning ? "running" : "idle"}
+              />
+              {pactRunning ? "Running…" : "Run"}
             </button>
+            {/* The status in words for a screen reader, and the one
+                role="status" on the main screen (it was on the Notebook
+                row until task U31m). Visually hidden. */}
+            <span
+              role="status"
+              data-pact-status={pactRunning ? "running" : "idle"}
+              aria-label={
+                pactRunning
+                  ? "Running: a Run is going"
+                  : "Idle: no Run is going"
+              }
+              className="visually-hidden"
+            >
+              {pactRunning ? "Running" : "Idle"}
+            </span>
             {!moved.includes("import") && (
               <button
                 type="button"

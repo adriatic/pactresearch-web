@@ -1,7 +1,11 @@
 "use client";
 
 import { useRef } from "react";
-import { coverLetters, sortForNotebookBar } from "@/lib/notebookBar";
+import {
+  coverLetters,
+  sortForNotebookBar,
+  WAIT_FOR_RUN,
+} from "@/lib/notebookBar";
 import { NotebookBookIcon } from "./NotebookBookIcon";
 import {
   QUICK_QUESTIONS_LETTERS,
@@ -47,11 +51,14 @@ export function NotebookBar({
   currentNotebookId,
   onChoose,
   onNewNotebook,
+  running = false,
 }: {
   notebooks: NotebookBarEntry[] | null;
   currentNotebookId: string | null;
   onChoose: (notebookId: string) => void;
   onNewNotebook: () => void;
+  // Task U31m (2-D3): a Run is going, so the notebook cannot be changed.
+  running?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -82,6 +89,11 @@ export function NotebookBar({
             const name = notebook.name || "Untitled notebook";
             const selected = notebook.id === currentNotebookId;
             const builtIn = isQuickQuestionsNotebook(notebook);
+            // Task U31m (2-D3): during a Run the other books are dimmed
+            // and cannot be chosen. aria-disabled rather than disabled, so
+            // they stay in the Tab order and a keyboard or screen reader
+            // user still meets the note saying why.
+            const waiting = running && !selected;
             return (
               <div key={notebook.id}>
                 <button
@@ -91,7 +103,12 @@ export function NotebookBar({
                   data-selected={selected ? "true" : undefined}
                   data-built-in={builtIn ? "quick-questions" : undefined}
                   aria-current={selected ? "true" : undefined}
-                  onClick={() => onChoose(notebook.id)}
+                  aria-disabled={waiting ? "true" : undefined}
+                  aria-describedby={waiting ? "notebook-bar-wait" : undefined}
+                  title={waiting ? WAIT_FOR_RUN : undefined}
+                  onClick={() => {
+                    if (!waiting) onChoose(notebook.id);
+                  }}
                 >
                   <NotebookBookIcon
                     letters={
@@ -113,6 +130,11 @@ export function NotebookBar({
           notebooks.filter((n) => !isQuickQuestionsNotebook(n)).length ===
             0 && <p className="notebook-bar-empty">No notebooks yet</p>}
       </div>
+      {running && (
+        <span id="notebook-bar-wait" className="visually-hidden">
+          {WAIT_FOR_RUN}
+        </span>
+      )}
       <div className="notebook-bar-foot">
         {/* Named "Add notebook", not "New notebook": the Top bar's New
             Notebook keeps its name to itself, so a search for that button

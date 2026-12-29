@@ -283,12 +283,11 @@ test("3-D5: the highlight band sits on the open discussion's row, not on the Not
   await row(page, "Side effects").click();
   await expect(title(page)).toHaveText("Side effects");
   await expectBandOn(page, "Side effects");
-  // The Notebook row still marks the current notebook by its name and
-  // status dot.
+  // The Notebook row still marks the current notebook by its name (its
+  // status dot moved to the Run button in task U31m, 2-D2).
   await expect(notebookRow(page).locator("h3")).toHaveText(
     "Gabapentin notebook",
   );
-  await expect(notebookRow(page).locator("[data-status-dot]")).toHaveCount(1);
 });
 
 test("3-D5: in Quick questions the band sits on the open quick question's row", async ({

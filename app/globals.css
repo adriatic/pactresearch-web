@@ -1289,3 +1289,53 @@ select.toolbar-select:disabled {
   color: var(--text-muted);
   font-size: 0.85em;
 }
+
+/* Task U31m (2-D2): the running/idle dot inside the Run button, before
+   the word: green when pact-web is idle, red while a Run is going (the
+   traffic-light reading the Notebook row's dot used, U31c 6-D1). While
+   this tab's own Run holds the button disabled, it is not dimmed, so the
+   red dot and "Running…" read clearly; it still cannot be pressed. */
+.top-bar-run {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.run-status-dot {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--status-idle);
+  transition: background 0.3s;
+}
+
+.run-status-dot[data-status-dot="running"] {
+  background: var(--status-running);
+}
+
+.top-bar-run[data-running="true"]:disabled {
+  opacity: 1;
+}
+
+/* Task U31m (2-D3): while a Run is going, the books of the other
+   notebooks are dimmed and cannot be chosen. */
+.notebook-bar-entry[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.notebook-bar-entry[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+/* Text for screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

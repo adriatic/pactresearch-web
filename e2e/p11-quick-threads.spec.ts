@@ -441,7 +441,7 @@ test("12-D9: a quick question is “New quick question” until its first answer
   // While the answer is on its way: still "New quick question", and now
   // listed (its first question is sent).
   await expect(
-    page.locator("header").getByRole("button", { name: "Running..." }),
+    page.locator("header").getByRole("button", { name: "Running…" }),
   ).toBeVisible();
   await expect(title(page)).toHaveText("New quick question");
   await expect(row(page, "New quick question")).toHaveCount(1);

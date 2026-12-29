@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { DialogFrame } from "./DialogFrame";
+import { WAIT_FOR_RUN } from "@/lib/notebookBar";
 
 // Task U31g (design part 12, 12-D2): "Copy to notebook…" from a quick
 // question's menu (3.1). Offers the user's own notebooks and "New
@@ -35,6 +36,7 @@ export function CopyToNotebookDialog({
   onCancel,
   onCopied,
   onOpen,
+  running = false,
 }: {
   target: CopyTarget | null;
   // The user's own notebooks (not the built-in one), sorted for display.
@@ -43,6 +45,9 @@ export function CopyToNotebookDialog({
   // The copy is made: the tree should reload.
   onCopied: (result: CopyResult) => void;
   onOpen: (result: CopyResult) => void;
+  // Task U31m (2-D3): while a Run is going, opening the copy (in another
+  // notebook) waits; the copy itself is made.
+  running?: boolean;
 }) {
   const [choice, setChoice] = useState<string>("");
   const [newName, setNewName] = useState("");
@@ -118,7 +123,12 @@ export function CopyToNotebookDialog({
             <button type="button" onClick={onCancel}>
               Close
             </button>{" "}
-            <button type="button" onClick={() => onOpen(done)}>
+            <button
+              type="button"
+              onClick={() => onOpen(done)}
+              disabled={running}
+              title={running ? WAIT_FOR_RUN : undefined}
+            >
               Open the copy
             </button>
           </div>

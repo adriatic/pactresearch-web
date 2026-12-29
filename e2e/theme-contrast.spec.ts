@@ -56,9 +56,18 @@ const LIGHT_KNOWN_BELOW: { fg: string; bg?: string; why: string }[] = [
     bg: "#ffffff",
     why: "Task U31c: --status-running, the running dot on the Notebook row (3.8:1 since task U31l (3-D5) moved the band off that row, 3.1:1 on it before; a shape, so above WCAG's 3:1 for non-text; question U31c-D4)",
   },
+  {
+    fg: "#e05252",
+    bg: "#f0f0f0",
+    why: "Task U31m (2-D2): --status-running, the running dot in the Run button on --button-bg (3.35:1; a shape, so above WCAG's 3:1 for non-text)",
+  },
 ];
 
 test.setTimeout(180_000);
+
+// The discussion the stubbed /api/execution-locks says holds the run
+// lock; null once the sweep has seen the running state (task U31m).
+const sweepLock: { discussionId: string | null } = { discussionId: null };
 
 function knownLight(item: ContrastItem) {
   return LIGHT_KNOWN_BELOW.some(
@@ -88,6 +97,34 @@ async function sweepApp(page: Page) {
     .first()
     .evaluate((el) => el.setAttribute("data-contrast-mark", "status dot"));
   await sweepInto(areas, "Main screen", page.locator("body"));
+
+  // Task U31m (2-D2, 2-D3). During the seeded Run (another discussion
+  // holds the lock) the other books are dimmed and cannot be chosen, so
+  // the sweep skips them, and the dot is in the Run button, which is
+  // skipped while disabled (an empty prompt box). So the Top bar and the
+  // Notebook bar are swept again with a prompt typed (Run enabled):
+  // first still running (the red dot), then with the Run over (the
+  // green dot, the books back). The dialogs below need the Run over:
+  // New Notebook waits for it too.
+  await replaceComposerText(page.getByLabel("Prompt"), "Which ones matter?");
+  const bars = page.locator(
+    "header[data-top-bar], nav[aria-label='Notebooks']",
+  );
+  async function sweepBars(name: string) {
+    const items: ContrastItem[] = [];
+    for (const scope of await bars.all()) {
+      items.push(...(await contrastSweep(scope)));
+    }
+    areas[name] = items;
+  }
+  await sweepBars("Top bar and Notebook bar, running");
+  sweepLock.discussionId = null;
+  await expect(page.locator('[data-pact-status="idle"]')).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  // The dot's colour change takes 0.3 s (globals.css).
+  await page.waitForTimeout(600);
+  await sweepBars("Top bar and Notebook bar, idle");
 
   // Row menu.
   const notebookRow = page
@@ -264,8 +301,9 @@ for (const theme of ["light", "dark"] as const) {
       })
       .select()
       .single();
+    sweepLock.discussionId = busy!.id;
     await page.route("**/api/execution-locks", (route) =>
-      route.fulfill({ json: { discussionId: busy!.id } }),
+      route.fulfill({ json: { discussionId: sweepLock.discussionId } }),
     );
 
     await page.emulateMedia({ colorScheme: theme });
@@ -316,7 +354,11 @@ for (const theme of ["light", "dark"] as const) {
     }
 
     // Coverage: the sweep really met the things the brief names.
-    const main = areas["Main screen"].map((i) => i.text);
+    const main = [
+      ...areas["Main screen"],
+      ...areas["Top bar and Notebook bar, running"],
+      ...areas["Top bar and Notebook bar, idle"],
+    ].map((i) => i.text);
     for (const expected of [
       "New Notebook", // Top bar
       seeded.discussionName, // selected row

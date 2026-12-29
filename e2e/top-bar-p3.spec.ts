@@ -210,7 +210,11 @@ for (const { width, moved } of [
   });
 }
 
-test("the status dot is on the Notebook row next to the name, idle and running; the Discussion header has none", async ({
+// Task U31m (2-D2) moved the dot from the Notebook row into the Run
+// button; p13-numbering-dot-wait.spec.ts checks it there with a stand-in
+// model. This keeps task U31c's checks that still hold: no dot or status
+// in the Discussion header, and the dot follows a held Run.
+test("the status dot is in the Run button, idle and running; neither the Discussion header nor the Notebook row has one", async ({
   page,
   context,
 }) => {
@@ -226,18 +230,18 @@ test("the status dot is on the Notebook row next to the name, idle and running; 
     name: seeded.notebookName,
     exact: true,
   });
-  const dot = row.locator("[data-status-dot]");
+  await expect(row.locator("[data-status-dot]")).toHaveCount(0);
+  const run = topBar(page).locator(".top-bar-run");
+  const dot = run.locator("[data-status-dot]");
   await expect(dot).toHaveAttribute("data-status-dot", "idle");
-  const name = await box(row.locator("h3"));
+  const r = await box(run);
   const d = await box(dot);
-  expect(d.x - (name.x + name.width)).toBeGreaterThanOrEqual(0);
-  expect(d.x - (name.x + name.width)).toBeLessThanOrEqual(12);
-  expect(
-    Math.abs(d.y + d.height / 2 - (name.y + name.height / 2)),
-  ).toBeLessThan(3);
+  expect(d.x).toBeGreaterThan(r.x);
+  expect(d.x + d.width).toBeLessThan(r.x + r.width);
+  expect(Math.abs(d.y + d.height / 2 - (r.y + r.height / 2))).toBeLessThan(3);
   await expect(page.getByRole("status")).toHaveAttribute(
     "aria-label",
-    `Idle: notebook ${seeded.notebookName}`,
+    "Idle: no Run is going",
   );
 
   // A run held open: the dot turns to running, and back when it ends.
@@ -255,9 +259,10 @@ test("the status dot is on the Notebook row next to the name, idle and running; 
   await page.keyboard.type("dot", { delay: 10 });
   await topBar(page).getByRole("button", { name: "Run", exact: true }).click();
   await expect(dot).toHaveAttribute("data-status-dot", "running");
+  await expect(run).toHaveText("Running…");
   await expect(page.getByRole("status")).toHaveAttribute(
     "aria-label",
-    /^Running: notebook /,
+    /^Running/,
   );
   release();
   await expect(dot).toHaveAttribute("data-status-dot", "idle", {

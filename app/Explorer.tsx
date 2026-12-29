@@ -126,10 +126,32 @@ function ensureQuickQuestions(): Promise<void> {
   return quickQuestionsEnsured;
 }
 
-function fetchNotebooks(): Promise<Notebook[]> {
-  return ensureQuickQuestions()
-    .then(() => fetch("/api/notebooks"))
-    .then((response) => response.json());
+// Task U31m (U31l-D6 (a)): if Quick questions is still missing from the
+// list after the request that makes it (that request failed, or its
+// answer came too late), the request and the list are tried again, up to
+// QUICK_QUESTIONS_RETRIES more times with a growing short wait, so the
+// book appears without a reload. Seen once in a full local run (task
+// U31l), cause not found: no server error was logged.
+const QUICK_QUESTIONS_RETRIES = 3;
+const QUICK_QUESTIONS_RETRY_MS = 400;
+
+async function fetchNotebooks(): Promise<Notebook[]> {
+  for (let attempt = 0; ; attempt++) {
+    await ensureQuickQuestions();
+    const response = await fetch("/api/notebooks");
+    const notebooks = (await response.json()) as Notebook[];
+    if (
+      !Array.isArray(notebooks) ||
+      notebooks.some((n) => isQuickQuestionsNotebook(n)) ||
+      attempt >= QUICK_QUESTIONS_RETRIES
+    ) {
+      return notebooks;
+    }
+    quickQuestionsEnsured = null;
+    await new Promise((resolve) =>
+      setTimeout(resolve, QUICK_QUESTIONS_RETRY_MS * 2 ** attempt),
+    );
+  }
 }
 
 function fetchDiscussions(): Promise<Discussion[]> {
@@ -210,6 +232,8 @@ export function Explorer({
   onNewNotebookFromQuick,
   onSelectFollowUp,
   onFirstLoad,
+  onExecutingChange,
+  pactRunning = false,
 }: {
   activeDiscussionId: string | null;
   // The notebook NotebookCreator's "Add a discussion to this notebook"
@@ -288,6 +312,12 @@ export function Explorer({
   // Task U31j (12-D6): once, after the first successful load, every
   // notebook and discussion, so the work area can pick where to start.
   onFirstLoad?: (notebooks: Notebook[], discussions: Discussion[]) => void;
+  // Task U31m (2-D2, 2-D3): the discussion holding the user's execution
+  // lock (a Run in this tab or another), from the poll below, so the Run
+  // button can show pact-web's state; and that state back, so "New
+  // notebook from this" waits until the Run ends.
+  onExecutingChange?: (discussionId: string | null) => void;
+  pactRunning?: boolean;
 }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
@@ -496,6 +526,11 @@ export function Explorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [treeLoadVersion]);
 
+  const onExecutingChangeRef = useRef(onExecutingChange);
+  useEffect(() => {
+    onExecutingChangeRef.current = onExecutingChange;
+  }, [onExecutingChange]);
+
   // 3s poll: frequent enough that "still running" feels live without
   // hammering the DB for what's ultimately a single small row read,
   // scoped to the caller's own lock by RLS. Runs independently of
@@ -507,7 +542,10 @@ export function Explorer({
       fetch("/api/execution-locks")
         .then((response) => response.json())
         .then((body: { discussionId: string | null }) => {
-          if (!cancelled) setExecutingDiscussionId(body.discussionId);
+          if (!cancelled) {
+            setExecutingDiscussionId(body.discussionId);
+            onExecutingChangeRef.current?.(body.discussionId);
+          }
         })
         .catch(() => {
           // Best-effort -- a failed poll just leaves the last-known
@@ -994,56 +1032,14 @@ export function Explorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAutoExpandNotebookId]);
 
-  // Task U31c, 6-D1: the status dot (6) moves from the Discussion header
-  // to the Notebook row (2), as the notebook's status: running while one
-  // of its discussions is running, idle otherwise. Two sources, as the
-  // Explorer already uses: this tab's own run of the open discussion
-  // (isRunning, the same value as the Run button, so the two never
-  // disagree), and the signed-in user's execution lock, polled above,
-  // which also sees a run started in another tab or window.
-  const notebookOf = (discussionId: string | null) =>
-    discussionId
-      ? (discussions.find((d) => d.id === discussionId)?.notebook_id ?? null)
-      : null;
-  function isNotebookRunning(notebookId: string): boolean {
-    return (
-      (isRunning && notebookOf(activeDiscussionId) === notebookId) ||
-      notebookOf(executingDiscussionId) === notebookId
-    );
-  }
-  const currentNotebookName =
-    notebooks.find((n) => n.id === currentNotebookId)?.name ?? null;
-  const currentNotebookRunning = currentNotebookId
-    ? isNotebookRunning(currentNotebookId)
-    : false;
-
   return (
     <section>
       {/* Task U31c, 1-D3: the "Explorer" heading is now over both left
           panels (Workspace). The Notebook row stays at the top while a
           long list of discussions scrolls (3-D1, globals.css). */}
-      {/* The status as words, for a screen reader: the dot on the
-          Notebook row is a picture, and text inside the row would change
-          the row's name, by which the tree is navigated. Outside the
-          tree, visually hidden, and the one role="status" on the main
-          screen, as the dot's group was before. */}
-      {currentNotebookId && (
-        <span
-          role="status"
-          data-notebook-status={currentNotebookRunning ? "running" : "idle"}
-          aria-label={`${currentNotebookRunning ? "Running" : "Idle"}: notebook ${currentNotebookName ?? ""}`}
-          style={{
-            position: "absolute",
-            width: 1,
-            height: 1,
-            overflow: "hidden",
-            clipPath: "inset(50%)",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {currentNotebookRunning ? "Running" : "Idle"}
-        </span>
-      )}
+      {/* Task U31m (2-D2): the running/idle status, with its dot and
+          the one role="status", moved to the Run button in the Top bar
+          (Workspace.tsx): it is pact-web's state, not one notebook's. */}
       {deleteError && <p>{deleteError}</p>}
       {exportError && <p>{exportError}</p>}
       <RenameDialog
@@ -1114,7 +1110,8 @@ export function Explorer({
             const isExpanded = item.isExpanded();
             // Task U31l (3-D5): no highlight band here any more. The band
             // sits on the open discussion's row; the Notebook row (2) is
-            // marked as the current notebook by its name and status dot.
+            // marked as the current notebook by its name (and since task
+            // U31m, 2-D2, no status dot: that is in the Run button).
             // Empty string when the rollup has not arrived yet, which
             // renders nothing rather than a flash of "No runs yet" that
             // then changes its mind.
@@ -1170,24 +1167,6 @@ export function Explorer({
                     >
                       {data.name}
                     </h3>
-                    {/* Task U31c, 6-D1: the status dot, next to the
-                        name. Read out by the status above. */}
-                    {(() => {
-                      const running = isNotebookRunning(data.notebookId);
-                      return (
-                        <span
-                          aria-hidden="true"
-                          className="notebook-status-dot"
-                          data-status-dot={running ? "running" : "idle"}
-                          title={running ? "Running" : "Idle"}
-                          style={{
-                            background: running
-                              ? "var(--status-running)"
-                              : "var(--status-idle)",
-                          }}
-                        />
-                      );
-                    })()}
                   </div>
                   {/* Task 55c. The notebook's measured total.
 
@@ -1402,6 +1381,8 @@ export function Explorer({
                         {
                           label: NEW_NOTEBOOK_FROM_THIS,
                           icon: "new-notebook" as const,
+                          // Task U31m (2-D3): it opens another notebook.
+                          disabled: pactRunning,
                           onSelect: () =>
                             onNewNotebookFromQuick(data.discussionId),
                         },

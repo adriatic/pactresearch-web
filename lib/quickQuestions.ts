@@ -61,20 +61,36 @@ export function quickQuestionName(prompt: string): string {
 }
 
 /**
- * `base`, or "base (2)", "base (3)", … : the first name not already used
- * in the notebook. Compared as the database's unique index compares them
+ * `base` if it is not already used in the notebook; else a number is
+ * added. Compared as the database's unique index compares them
  * (lower(trim(name)), migration 20260921014349).
+ *
+ * Task U31m (12-D18): numbered from the plain name. A " (n)" ending is
+ * taken off first, and the first free name of "plain", "plain (2)",
+ * "plain (3)", … is used: a copy of "Arthur Rubinstein (2)" next to
+ * "Arthur Rubinstein" and "Arthur Rubinstein (2)" is "Arthur Rubinstein
+ * (3)", never "Arthur Rubinstein (2) (2)". Brackets elsewhere in a name
+ * ("Op. (posth.) 72", "Bach (BWV) notes") are part of the plain name.
  */
 export function uniqueDiscussionName(
   base: string,
   taken: readonly string[],
 ): string {
-  const used = new Set(taken.map((name) => name.trim().toLowerCase()));
-  if (!used.has(base.trim().toLowerCase())) return base;
+  const key = (name: string) => name.trim().toLowerCase();
+  const used = new Set(taken.map(key));
+  if (!used.has(key(base))) return base;
+  const plain = plainName(base);
+  if (!used.has(key(plain))) return plain;
   for (let n = 2; ; n++) {
-    const candidate = `${base} (${n})`;
-    if (!used.has(candidate.trim().toLowerCase())) return candidate;
+    const candidate = `${plain} (${n})`;
+    if (!used.has(key(candidate))) return candidate;
   }
+}
+
+/** The name without a closing " (n)" (n a whole number of 2 or more). */
+export function plainName(name: string): string {
+  const match = /^(.*\S)\s+\(([2-9]|[1-9]\d+)\)\s*$/.exec(name);
+  return match ? match[1] : name;
 }
 
 /** Built-in notebooks first, then the rest in the order given. */
