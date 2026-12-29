@@ -26,7 +26,8 @@ import { openReportProblem } from "./topBarHelpers";
 //
 // Light: the light values were left exactly as they were (the brief for
 // D11), and five colors were already below 4.5:1 before D11 (four variables
-// and Tailwind's own placeholder color). They are listed
+// and Tailwind's own placeholder color; task U31n made --status-idle
+// darker, so it is no longer one of them). They are listed
 // here by color so that any NEW light failure still fails this spec;
 // changing them is a separate decision (see the D11 report).
 const LIGHT_KNOWN_BELOW: { fg: string; bg?: string; why: string }[] = [
@@ -46,10 +47,6 @@ const LIGHT_KNOWN_BELOW: { fg: string; bg?: string; why: string }[] = [
   {
     fg: "#8b8b8b",
     why: "Tailwind's own field placeholder, half the text color (not a D10 variable): 3.4:1",
-  },
-  {
-    fg: "#4ec94e",
-    why: "--status-idle #4ec94e: the idle dot and the last run time beside it (2.2:1)",
   },
   {
     fg: "#e05252",
@@ -395,3 +392,122 @@ for (const theme of ["light", "dark"] as const) {
     expect(unexpected, JSON.stringify(unexpected, null, 2)).toEqual([]);
   });
 }
+
+// Task U31n (U31m-D5 b). In light mode the green idle dot in the Run
+// button is a darker green and reaches at least 3:1 (WCAG's minimum for
+// a shape) against the button as drawn, both idle and enabled (a prompt
+// typed) and idle and disabled (an empty prompt box). The sweep above
+// leaves disabled controls out, so this measures the dot on its own:
+// the colours as the browser computes them, the button's opacity and
+// translucent background laid over what is behind it.
+test("light device: the Run button's green idle dot reaches 3:1, idle enabled and idle disabled", async ({
+  page,
+  context,
+}, testInfo) => {
+  const seeded = await seedSignedIn(context, { tag: "theme-run-dot" });
+  await page.route("**/api/execution-locks", (route) =>
+    route.fulfill({ json: { discussionId: null } }),
+  );
+  await page.emulateMedia({ colorScheme: "light" });
+  await openSeededDiscussion(page, seeded);
+  await expectPageTheme(page, "light");
+  const run = page.locator("header button.top-bar-run");
+  const dot = run.locator(".run-status-dot");
+  await expect(dot).toHaveAttribute("data-status-dot", "idle");
+
+  async function dotContrast() {
+    // The dot's colour change takes 0.3 s (globals.css).
+    await page.waitForTimeout(600);
+    return dot.evaluate((dotEl) => {
+      type C = [number, number, number, number];
+      const parse = (s: string): C => {
+        const srgb = s.match(
+          /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.]+))?\)$/,
+        );
+        if (srgb)
+          return [
+            Number(srgb[1]) * 255,
+            Number(srgb[2]) * 255,
+            Number(srgb[3]) * 255,
+            srgb[4] === undefined ? 1 : Number(srgb[4]),
+          ];
+        const v = s.match(/[\d.]+/g)!.map(Number);
+        return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1];
+      };
+      const over = (top: C, under: C, alpha = top[3]): C => [
+        top[0] * alpha + under[0] * (1 - alpha),
+        top[1] * alpha + under[1] * (1 - alpha),
+        top[2] * alpha + under[2] * (1 - alpha),
+        1,
+      ];
+      const lum = (c: C) => {
+        const [r, g, b] = c.slice(0, 3).map((v) => {
+          const x = v / 255;
+          return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const button = dotEl.closest("button")!;
+      // Nothing between the dot and the button, nor above the button, is
+      // see-through as a whole; only the button may be.
+      for (let e: Element | null = dotEl; e; e = e.parentElement)
+        if (e !== button && Number(getComputedStyle(e).opacity) !== 1)
+          throw new Error(`unexpected opacity on ${e.tagName}`);
+      // What is behind the button: its ancestors' backgrounds, page first.
+      const chain: Element[] = [];
+      for (let e = button.parentElement; e; e = e.parentElement)
+        chain.unshift(e);
+      let behind: C = [255, 255, 255, 1];
+      for (const e of chain)
+        behind = over(parse(getComputedStyle(e).backgroundColor), behind);
+      const style = getComputedStyle(button);
+      const opacity = Number(style.opacity);
+      const fill = parse(style.backgroundColor);
+      const bg = over(fill, behind, fill[3] * opacity);
+      const dotColour = parse(getComputedStyle(dotEl).backgroundColor);
+      const drawn = over(dotColour, behind, dotColour[3] * opacity);
+      const [hi, lo] = [lum(drawn), lum(bg)].sort((a, b) => b - a);
+      const hex = (c: C) =>
+        "#" +
+        c
+          .slice(0, 3)
+          .map((v) => Math.round(v).toString(16).padStart(2, "0"))
+          .join("");
+      return {
+        disabled: button.disabled,
+        // How the word is drawn: colour and opacity together.
+        word: `${style.color} at ${opacity}`,
+        dot: hex(drawn),
+        background: hex(bg),
+        ratio: Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100,
+      };
+    });
+  }
+
+  // Idle and disabled: an empty prompt box.
+  await page.getByLabel("Prompt").click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Backspace");
+  await expect(run).toBeDisabled();
+  const disabled = await dotContrast();
+  // Idle and enabled: a prompt typed.
+  await replaceComposerText(page.getByLabel("Prompt"), "Which ones matter?");
+  await expect(run).toBeEnabled();
+  const enabled = await dotContrast();
+
+  await testInfo.attach("run-dot-contrast-light.json", {
+    body: JSON.stringify({ disabled, enabled }, null, 2),
+    contentType: "application/json",
+  });
+  console.log(
+    "run dot contrast, light:",
+    JSON.stringify({ disabled, enabled }),
+  );
+  expect(disabled.disabled).toBe(true);
+  expect(enabled.disabled).toBe(false);
+  expect(disabled.ratio, JSON.stringify(disabled)).toBeGreaterThanOrEqual(3);
+  expect(enabled.ratio, JSON.stringify(enabled)).toBeGreaterThanOrEqual(3);
+  // Still drawn as not ready: the disabled button's word is drawn
+  // differently (fainter) from the enabled one's.
+  expect(disabled.word).not.toBe(enabled.word);
+});

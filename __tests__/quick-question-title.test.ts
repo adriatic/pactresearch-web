@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   TITLE_ANSWER_CHARS,
+  TITLE_INSTRUCTION,
   followUpRowId,
   followUpRowName,
   titleFromReply,
@@ -74,5 +75,35 @@ describe("follow-up rows", () => {
 
   it("have an id under their quick question", () => {
     expect(followUpRowId("d1", "t2")).toBe("d1::turn::t2");
+  });
+});
+
+// Task U31n (12-D19): the title request prefers the proper name of the
+// person, place or thing the answer is about.
+describe("TITLE_INSTRUCTION (12-D19)", () => {
+  it("asks for the proper name of what the answer is about", () => {
+    expect(TITLE_INSTRUCTION).toMatch(/proper name/);
+    expect(TITLE_INSTRUCTION).toMatch(/person, place or thing/);
+  });
+
+  it("gives Nik's examples: Clara Haskil, not her description, and the cockatoo", () => {
+    expect(TITLE_INSTRUCTION).toContain(
+      '"Clara Haskil", not "Romanian pianist and composer"',
+    );
+    expect(TITLE_INSTRUCTION).toContain('"Sulphur-crested Cockatoo"');
+  });
+
+  it("asks for a short topic of two to six words only when the answer names no such thing", () => {
+    expect(TITLE_INSTRUCTION).toMatch(
+      /Only when the answer names no such thing, the title is a short topic of two to six words/,
+    );
+  });
+
+  it("keeps the rest: one title only, not the question's wording, no quotation marks or full stop", () => {
+    expect(TITLE_INSTRUCTION).toMatch(/Reply with only the title/);
+    expect(TITLE_INSTRUCTION).toMatch(/Never the question's own wording/);
+    expect(TITLE_INSTRUCTION).toMatch(
+      /No quotation marks, no full stop, nothing else\.$/,
+    );
   });
 });

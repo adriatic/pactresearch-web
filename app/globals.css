@@ -52,7 +52,10 @@
   --badge-bg: #d97706; /* "running" badge in the Explorer */
   --badge-text: #fff;
   --status-running: #e05252; /* the run status dot */
-  --status-idle: #4ec94e;
+  /* Task U31n (U31m-D5 b): a darker green, so the idle dot in the Run
+     button reaches 4.5:1 on --button-bg (4.76:1) and the last run time
+     beside the header's dot reads as text (5.42:1 on white). */
+  --status-idle: #147a3a;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -1317,6 +1320,21 @@ select.toolbar-select:disabled {
 
 .top-bar-run[data-running="true"]:disabled {
   opacity: 1;
+}
+
+/* Task U31n (U31m-D5 b), light mode: while the Run button is idle and
+   disabled (nothing to send yet), the button is drawn faded as before,
+   but by its colours rather than by opacity, so the green dot stays at
+   full colour: 5.1:1 on the faded button, where half opacity left any
+   green under 2.1:1. Dark mode keeps the plain half opacity (the dot
+   3.0:1 there). */
+@media (prefers-color-scheme: light) {
+  .top-bar-run:disabled:not([data-running="true"]) {
+    opacity: 1;
+    color: color-mix(in srgb, var(--foreground) 50%, transparent);
+    background: color-mix(in srgb, var(--button-bg) 50%, transparent);
+    border-color: color-mix(in srgb, var(--border-control) 50%, transparent);
+  }
 }
 
 /* Task U31m (2-D3): while a Run is going, the books of the other

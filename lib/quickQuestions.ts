@@ -122,9 +122,11 @@ export const NEW_NOTEBOOK_CATEGORY = "Personal Research";
 // Task U31k (12-D9): a quick question's title comes from its first answer,
 // by one short second request to the same provider and model as the Run,
 // with the user's own key. The instruction is fixed text; the question and
-// the start of the answer go in the user message.
+// the start of the answer go in the user message. Task U31n (12-D19):
+// the title is the proper name of the person, place or thing the answer
+// is about when it names one, and only otherwise a short topic.
 export const TITLE_INSTRUCTION =
-  "You name a saved question-and-answer for a list. Reply with only a title of two to six words naming the main thing the ANSWER identifies or is about (for example a species, a person, a place or a concept), not the question's wording. No quotation marks, no full stop, nothing else.";
+  'You name a saved question-and-answer for a list. Reply with only the title. When the ANSWER is about a particular person, place or thing that has a proper name (such as a person, a place, a species, a work or an organisation), the title is that proper name as the answer writes it: "Clara Haskil", not "Romanian pianist and composer"; "Sulphur-crested Cockatoo" for a picture of that bird. Only when the answer names no such thing, the title is a short topic of two to six words. Never the question\'s own wording. No quotation marks, no full stop, nothing else.';
 export const TITLE_MAX_OUTPUT_TOKENS = 30;
 export const TITLE_TIMEOUT_MS = 15_000;
 // How much of the answer is sent: its start names the thing.
