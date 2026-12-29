@@ -21,22 +21,53 @@ test.setTimeout(60_000);
 
 async function toolbarContrasts(page: Page) {
   return page.evaluate(() => {
-    function luminance(rgb: string) {
-      const [r, g, b] = rgb
-        .match(/\d+(\.\d+)?/g)!
-        .slice(0, 3)
-        .map((v) => {
-          const c = Number(v) / 255;
-          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
+    // A computed colour as [r, g, b, alpha]: "rgb(...)", "rgba(...)" or,
+    // for a color-mix() (task U31n: the idle disabled Run button in
+    // light mode), "color(srgb r g b / alpha)" with channels 0 to 1.
+    type C = [number, number, number, number];
+    function parse(s: string): C {
+      const srgb = s.match(
+        /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.]+))?\)$/,
+      );
+      if (srgb)
+        return [
+          Number(srgb[1]) * 255,
+          Number(srgb[2]) * 255,
+          Number(srgb[3]) * 255,
+          srgb[4] === undefined ? 1 : Number(srgb[4]),
+        ];
+      const v = s.match(/\d+(\.\d+)?/g)!.map(Number);
+      return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1];
+    }
+    function over(top: C, under: C): C {
+      const a = top[3];
+      return [0, 1, 2]
+        .map((i) => top[i] * a + under[i] * (1 - a))
+        .concat(1) as C;
+    }
+    function luminance(c: C) {
+      const [r, g, b] = c.slice(0, 3).map((v) => {
+        const x = v / 255;
+        return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      });
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
+    // What the buttons sit on: the header's ancestors' backgrounds.
+    const header = document.querySelector("header")!;
+    const chain: Element[] = [];
+    for (let e: Element | null = header; e; e = e.parentElement)
+      chain.unshift(e);
+    let behind: C = [255, 255, 255, 1];
+    for (const e of chain)
+      behind = over(parse(getComputedStyle(e).backgroundColor), behind);
     return [...document.querySelectorAll("header button")].map((el) => {
       const style = getComputedStyle(el);
-      const a = luminance(style.color);
-      const b = luminance(style.backgroundColor);
+      const bg = over(parse(style.backgroundColor), behind);
+      const a = luminance(over(parse(style.color), bg));
+      const b = luminance(bg);
       return {
         label: el.textContent,
+        disabled: (el as HTMLButtonElement).disabled,
         ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
       };
     });
@@ -67,7 +98,10 @@ for (const device of ["light", "dark"] as DeviceScheme[]) {
         "Model",
         "Help ▾", // task U31b, 1.2-D2; Help since U31i (9-D1)
       ]);
-      for (const { label, ratio } of contrasts) {
+      // A disabled button (Run, with nothing to send yet) is drawn faded
+      // on purpose to say "not ready"; WCAG exempts it, as the theme
+      // sweep does (themeHelpers.ts, contrastSweep).
+      for (const { label, ratio } of contrasts.filter((c) => !c.disabled)) {
         expect(ratio, `${label} label contrast`).toBeGreaterThanOrEqual(
           MIN_CONTRAST,
         );
