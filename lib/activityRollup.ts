@@ -132,7 +132,10 @@ async function rollupFor(
 
   return {
     totalTimeMs,
-    runCount: runs.count + copied,
+    // Task U31o (11-Q1): a run deleted in the Edit tab keeps its
+    // execution_timings row (that table allows no delete), so with no
+    // run left in the container nothing has run in it any more.
+    runCount: responses.count === 0 ? 0 : runs.count + copied,
     firstActivity,
     lastActivity,
     hasUnmeasuredActivity,

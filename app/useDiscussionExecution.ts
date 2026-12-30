@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import type { ContextChoice } from "@/lib/historyPlan";
 import { FROM_QUICK_QUESTIONS_CELL_TYPE } from "@/lib/quickQuestions";
@@ -140,6 +140,22 @@ export function useDiscussionExecution(
   >(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [history, setHistory] = useState<PastResponse[]>([]);
+  // Task U31o (the Edit tab): the discussion the history belongs to, so
+  // an edit answered after another discussion opened changes nothing.
+  const historyDiscussionRef = useRef(discussionId);
+  useEffect(() => {
+    historyDiscussionRef.current = discussionId;
+  }, [discussionId]);
+  const updateHistory = useCallback(
+    (
+      forDiscussion: string,
+      change: (previous: PastResponse[]) => PastResponse[],
+    ) => {
+      if (historyDiscussionRef.current !== forDiscussion) return;
+      setHistory((previous) => change(previous));
+    },
+    [],
+  );
   // The active discussion's own name, loaded alongside its draft — real
   // persisted data fetched by the same effect below, same reasoning as
   // content/history (see the comment above displayedDiscussionId).
@@ -886,6 +902,9 @@ export function useDiscussionExecution(
     streamedResponseCreatedAt,
     isStreaming,
     history,
+    // Task U31o: the Edit tab takes a run out of the history, or puts it
+    // back (Undo), without reloading the discussion.
+    updateHistory,
     run,
     clearComposerForFollowUp,
     lastSwitchDurationMs,

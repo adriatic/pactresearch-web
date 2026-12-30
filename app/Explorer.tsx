@@ -222,6 +222,7 @@ export function Explorer({
   onDiscussionCreated,
   isRunning,
   refetchToken,
+  rollupsToken = 0,
   onOpenItemGone,
   onNotebookCountChange,
   chosenNotebookId,
@@ -274,6 +275,9 @@ export function Explorer({
   // moment they change and the one moment nothing told this tree.
   isRunning: boolean;
   refetchToken: number;
+  // Task U31o: bumped after a delete, Undo or Redo in the Edit tab. Only
+  // the notebooks' totals are asked again; the tree is unchanged.
+  rollupsToken?: number;
   // Task 84. Called when a reload of the tree no longer contains what the
   // work area shows: the open discussion, or -- with no discussion open --
   // the selected notebook. Usually deleted in another tab or window.
@@ -458,6 +462,22 @@ export function Explorer({
     // returnToken (task 74): the same refetch when the user comes back
     // from another tab or window, where a run may have finished.
   }, [refetchToken, isRunning, returnToken]);
+
+  // Task U31o: after an edit in the Edit tab, the totals alone. Like the
+  // rollups above, display-only: a failure leaves the last totals.
+  useEffect(() => {
+    if (rollupsToken === 0) return;
+    let cancelled = false;
+    fetch("/api/activity-rollups")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { notebooks?: Record<string, ActivityRollup> } | null) => {
+        if (!cancelled && body?.notebooks) setNotebookRollups(body.notebooks);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [rollupsToken]);
 
   // Task U31a. The current notebook (see chosenNotebookId above). Before
   // the first load there are no notebooks, so it is null and the tree is

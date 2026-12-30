@@ -48,9 +48,13 @@ export function ComposerHeader({
   discussionId,
   discussionName,
   isRunning,
+  refreshToken = 0,
 }: {
   discussionId: string | null;
   discussionName: string | null;
+  // Task U31o: bumped after each delete, Undo or Redo in the Edit tab, so
+  // the total is asked again.
+  refreshToken?: number;
   // The active discussion's own run state -- useDiscussionExecution's
   // `loading`, the same value that already gates the header's Run button,
   // so this needs no new execution-state tracking of its own. Covers a
@@ -94,7 +98,7 @@ export function ComposerHeader({
     return () => {
       cancelled = true;
     };
-  }, [discussionId, isRunning]);
+  }, [discussionId, isRunning, refreshToken]);
   const activitySummary = formatActivitySummary(rollup);
   // Milliseconds elapsed in the run this component last observed. Only
   // ever written from the interval callback below and from that effect's

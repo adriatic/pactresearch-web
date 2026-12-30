@@ -270,14 +270,15 @@ async function box(locator: Locator) {
   return b;
 }
 
-test("the View bar sits between the Composer and the Transcript, with only the Context tab and no Run button", async ({
+test("the View bar sits between the Composer and the Transcript, with the Context and Edit tabs and no Run button", async ({
   page,
   context,
 }) => {
   await seed(page, context);
   const tabs = page.getByRole("tablist", { name: "Views" }).getByRole("tab");
-  // 11-D8: only Context; the P4 placeholders are gone.
-  await expect(tabs).toHaveText(["Context"]);
+  // 11-D8: the P4 placeholders are gone. Task U31o (11-D14): Edit is the
+  // second tab, next to Context.
+  await expect(tabs).toHaveText(["Context", "Edit"]);
   await expect(page.getByText("View 2", { exact: true })).toHaveCount(0);
   // 11-D12: Run stays in the Top bar only.
   await openContext(page);

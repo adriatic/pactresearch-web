@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { countDocImages } from "@/lib/historyBudget";
 import type { ContextChoice } from "@/lib/historyPlan";
 import type { RichContent } from "@/lib/richContent";
@@ -8,6 +14,7 @@ import { ticksFromAdvice } from "@/lib/contextAdvice";
 import { OPEN_KEYS_LABEL } from "@/lib/rejectedKeyWords";
 import type { PlanSummary } from "./contextSummary";
 import { PointMenu } from "./PointMenu";
+import { preview, shortTime } from "./viewLines";
 
 // Task U31d (design part 11, 11-D1 to 11-D3). The View bar: a row of tabs
 // between the Composer and the Transcript, drawn like the tabs of Visual
@@ -62,11 +69,6 @@ export interface AdviceError {
 
 const KEY_CODE = /^(missing|unreadable)_[a-z]+_key$|_rejected_key$/;
 
-function preview(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > 80 ? `${flat.slice(0, 80)}…` : flat;
-}
-
 function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -81,15 +83,6 @@ export function nextRunWords(sent: number, total: number): string {
       ? "the 1 earlier answer"
       : `all ${total} earlier answers`;
   return `${sent} of ${count(total, "earlier answer", "earlier answers")}`;
-}
-
-function shortTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 export function ViewBar({
@@ -109,6 +102,10 @@ export function ViewBar({
   onShowTurn,
   onContinueFrom,
   onAskAboutOnly,
+  editOpen = false,
+  onEditOpenChange,
+  editLocked = false,
+  editPanel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -137,6 +134,14 @@ export function ViewBar({
   // line checked for the next Run.
   onContinueFrom: (turn: ContextTurn) => void;
   onAskAboutOnly: (turn: ContextTurn) => void;
+  // Task U31o (design 11.9, 11-D14): the second tab, Edit, and its view
+  // (app/EditView.tsx). One of Context and Edit is open at a time, or
+  // neither. editLocked: a Run is going anywhere in pact-web, so the
+  // Edit tab is greyed (11-D6; Context follows this tab's own Run).
+  editOpen?: boolean;
+  onEditOpenChange?: (open: boolean) => void;
+  editLocked?: boolean;
+  editPanel?: ReactNode;
 }) {
   const contextTab = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
@@ -341,7 +346,36 @@ export function ViewBar({
       inert={runDisabled}
     >
       <div className="view-bar" data-view-bar>
-        <div role="tablist" aria-label="Views" className="view-tabs">
+        <div
+          role="tablist"
+          aria-label="Views"
+          className="view-tabs"
+          // Task U31o: with two tabs, the tab row is one Tab stop; Left and
+          // Right (Home, End) move between Context and Edit, as in any
+          // tab row.
+          onKeyDown={(event) => {
+            const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+            if (!keys.includes(event.key)) return;
+            const tabs = [
+              ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                '[role="tab"]:not(:disabled)',
+              ),
+            ];
+            const at = tabs.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            if (at === -1 || tabs.length < 2) return;
+            event.preventDefault();
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? tabs.length - 1
+                  : (at + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
+                    tabs.length;
+            tabs[next].focus();
+          }}
+        >
           <button
             ref={contextTab}
             type="button"
@@ -352,11 +386,34 @@ export function ViewBar({
             aria-controls="view-panel-context"
             className="view-tab"
             data-view-tab="context"
+            tabIndex={editOpen ? -1 : 0}
             disabled={runDisabled}
             onClick={() => onOpenChange(!open)}
           >
             Context
           </button>
+          {onEditOpenChange && (
+            <button
+              type="button"
+              role="tab"
+              id="view-tab-edit"
+              aria-selected={editOpen}
+              aria-expanded={editOpen}
+              aria-controls="view-panel-edit"
+              className="view-tab"
+              data-view-tab="edit"
+              tabIndex={editOpen ? 0 : -1}
+              disabled={runDisabled || editLocked}
+              title={
+                editLocked && !runDisabled
+                  ? "Wait until the Run ends"
+                  : undefined
+              }
+              onClick={() => onEditOpenChange(!editOpen)}
+            >
+              Edit
+            </button>
+          )}
         </div>
         <span
           className="view-bar-summary"
@@ -371,7 +428,8 @@ export function ViewBar({
           {summary}
         </span>
       </div>
-      {open && (
+      {editOpen && editPanel}
+      {open && !editOpen && (
         <div
           role="tabpanel"
           id="view-panel-context"

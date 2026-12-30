@@ -38,7 +38,10 @@ import { useLlmChoice } from "./useLlmChoice";
 import { LLM_PROVIDERS, isLlmProviderId } from "@/lib/llmProviders";
 import { tierModel } from "@/lib/modelTiers";
 import { NewNotebookDialog } from "./NewNotebookDialog";
-import { useDiscussionExecution } from "./useDiscussionExecution";
+import {
+  useDiscussionExecution,
+  type PastResponse,
+} from "./useDiscussionExecution";
 import { useVisibleViewportHeight } from "./useVisibleViewportHeight";
 import { ImportStatus } from "./ImportStatus";
 import { PactDropZone } from "./PactDropZone";
@@ -55,6 +58,9 @@ import {
   isEmptyDoc,
 } from "@/lib/richContent";
 import { DISCUSSION_GONE, NOTEBOOK_GONE } from "@/lib/goneMessages";
+import { withRunRemoved, withRunRestored } from "@/lib/runEdits";
+import { useRunEdits } from "./useRunEdits";
+import { EditView } from "./EditView";
 import { GoneNotice, type GoneNoticeState } from "./GoneNotice";
 import {
   extractFollowUpQuestion,
@@ -616,6 +622,30 @@ export function Workspace({
     setShownTurnId(turnId);
     setScrollRequest({ id: turnId });
   }
+  // Task U31o (design 11.9): the Edit tab, open or closed (one of Context
+  // and Edit at a time), and its deletes with Undo and Redo. After each
+  // change the Discussion header's total and the Explorer's totals are
+  // asked again (runEditToken); the Transcript, the Context list and the
+  // Send line follow the history.
+  const [editOpen, setEditOpen] = useState(false);
+  const [runEditToken, setRunEditToken] = useState(0);
+  const runEdits = useRunEdits({
+    discussionId: activeDiscussionId,
+    onRemoved: (discussionId, runId) => {
+      execution.updateHistory(discussionId, (history) =>
+        withRunRemoved(history, runId),
+      );
+      setShownTurnId((shown) => (shown === runId ? null : shown));
+    },
+    onRestored: (discussionId, run) => {
+      execution.updateHistory(discussionId, (history) =>
+        withRunRestored(history, run as unknown as PastResponse),
+      );
+    },
+    onChanged: () => {
+      setRunEditToken((t) => t + 1);
+    },
+  });
   function showTurnInTranscript(turnId: string) {
     const box = transcriptBox.current;
     const scroller = box?.querySelector<HTMLElement>(
@@ -1075,6 +1105,7 @@ export function Workspace({
                     onDiscussionCreated={handleDiscussionCreated}
                     isRunning={execution.loading}
                     refetchToken={discussionListRefetchToken}
+                    rollupsToken={runEditToken}
                     onOpenItemGone={handleOpenItemGone}
                     onNotebookCountChange={setNotebookCount}
                     chosenNotebookId={chosenNotebookId}
@@ -1391,6 +1422,7 @@ export function Workspace({
                 // so the status dot and the Run button can never disagree
                 // about whether this discussion is running.
                 isRunning={execution.loading}
+                refreshToken={runEditToken}
               />
               {runKeyProvider && execution.executionError && (
                 <RunKeyError
@@ -1457,7 +1489,25 @@ export function Workspace({
                     {!openIsQuick && (
                       <ViewBar
                         open={contextOpen}
-                        onOpenChange={setContextOpen}
+                        onOpenChange={(open) => {
+                          setContextOpen(open);
+                          if (open) setEditOpen(false);
+                        }}
+                        editOpen={editOpen}
+                        onEditOpenChange={(open) => {
+                          setEditOpen(open);
+                          if (open) setContextOpen(false);
+                        }}
+                        editLocked={pactRunning}
+                        editPanel={
+                          <EditView
+                            turns={completedTurns}
+                            edits={runEdits}
+                            locked={pactRunning}
+                            shownId={shownTurnId}
+                            onShowTurn={showTurn}
+                          />
+                        }
                         turns={completedTurns}
                         choice={contextChoice}
                         onChoiceChange={setContextChoice}

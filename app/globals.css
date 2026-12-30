@@ -1357,3 +1357,33 @@ select.toolbar-select:disabled {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Task U31o (design 11.9): the Edit tab. Its lines are the Context
+   view's; each ends with its own Delete button. */
+.edit-row-delete {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 2px 10px;
+}
+
+.edit-confirm-run {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
+.edit-confirm-run dt {
+  color: var(--text-muted);
+}
+
+.edit-confirm-run dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Edit view takes the keyboard back itself (EditView.tsx); it needs
+   no ring of its own then, its lines and buttons have theirs. */
+.edit-panel:focus {
+  outline: none;
+}

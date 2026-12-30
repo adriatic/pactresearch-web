@@ -18,6 +18,11 @@
 //
 // Pure and env-injected so the label logic can be unit tested without a
 // deployment.
+//
+// Task U31o (1.2-D3): the label ends with the prototype's name
+// (lib/prototype.ts), for example "Preview · 5b74332 · P15".
+
+import { PROTOTYPE_NAME } from "@/lib/prototype";
 
 export interface BuildInfo {
   /** Short SHA, or null when there is no commit to report. */
@@ -39,7 +44,14 @@ function titleCase(value: string): string {
 
 export function buildInfoFrom(
   env: Record<string, string | undefined>,
+  prototype: string = PROTOTYPE_NAME,
 ): BuildInfo {
+  const info = baseBuildInfo(env);
+  const name = prototype.trim();
+  return name ? { ...info, label: `${info.label} · ${name}` } : info;
+}
+
+function baseBuildInfo(env: Record<string, string | undefined>): BuildInfo {
   const fullSha = env.VERCEL_GIT_COMMIT_SHA || null;
   const shortSha = fullSha ? fullSha.slice(0, SHORT_SHA_LENGTH) : null;
   const environment = env.VERCEL_ENV || null;
