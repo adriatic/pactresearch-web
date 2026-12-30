@@ -21,6 +21,7 @@ import { modelForTier } from "@/lib/modelTiers";
 import { providerFrom } from "@/lib/llmProviders";
 import { trace, context } from "@opentelemetry/api";
 import { DISCUSSION_GONE } from "@/lib/goneMessages";
+import { isRepeatOfNewest, parseLastResponseId } from "@/lib/runOnce";
 import { PROVIDER_ENTRIES } from "@/lib/llm/registry";
 import { ProviderRequestError, type StreamEvent } from "@/lib/llm/provider";
 
@@ -75,6 +76,67 @@ interface ExecuteRequestBody {
   // Task 71 Stage 2: which earlier turns (and pictures) go with this one
   // question. Absent means all, as before.
   context?: unknown;
+  // Task U31p: the newest run the page has in this discussion, or null.
+  lastResponseId?: unknown;
+}
+
+// Task U31p: how long a repeated Run waits for the first one to finish.
+const REPEAT_WAIT_MS = 20_000;
+const REPEAT_POLL_MS = 500;
+
+type SavedRun = {
+  id: string;
+  prompt_content: unknown;
+  response: string | null;
+  model: string | null;
+  resolved_model: string | null;
+  created_at: string;
+};
+
+// The newest saved run of this discussion when this request repeats it
+// (lib/runOnce.ts), once that run has finished; null otherwise.
+//
+// While a run of this discussion is going, a repeat may arrive before
+// that run's row exists (the row is written when the model starts to
+// answer), so the check waits: for the row to appear, then for the run
+// to end. A different run's row, or no run going, ends the wait at once.
+// Still waiting after REPEAT_WAIT_MS: null, and the lock refuses it.
+//
+// The lock is read before the row, so a run seen ended has its final
+// text: the route writes the answer before it releases the lock.
+async function savedRunRepeated(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  discussionId: string,
+  promptContent: RichContent,
+  lastResponseId: string | null | undefined,
+): Promise<SavedRun | null> {
+  if (lastResponseId === undefined) return null;
+  const waitUntil = Date.now() + REPEAT_WAIT_MS;
+  for (;;) {
+    const { data: locked, error: lockError } = await supabase.rpc(
+      "discussion_has_active_execution_lock",
+      { p_discussion_id: discussionId },
+    );
+    if (lockError) throw lockError;
+    const { data: newest, error } = await supabase
+      .from("responses")
+      .select("id, prompt_content, response, model, resolved_model, created_at")
+      .eq("discussion_id", discussionId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle<SavedRun>();
+    if (error) throw error;
+    if (isRepeatOfNewest(lastResponseId, newest, promptContent)) {
+      if (!locked) return newest;
+    } else {
+      const rowNotYetWritten =
+        locked && (!newest || newest.id === lastResponseId);
+      if (!rowNotYetWritten) return null;
+    }
+    if (Date.now() >= waitUntil) return null;
+    await new Promise((resolve) => setTimeout(resolve, REPEAT_POLL_MS));
+  }
 }
 
 async function handlePost(request: Request) {
@@ -129,6 +191,7 @@ async function handlePost(request: Request) {
   let discussionId: string;
   let promptContent: RichContent;
   let contextChoice: ContextChoice | undefined;
+  let lastResponseId: string | null | undefined;
   try {
     const body = (await request.json()) as ExecuteRequestBody;
     discussionId = body.discussionId;
@@ -136,6 +199,9 @@ async function handlePost(request: Request) {
     const parsed = parseContextChoice(body.context);
     if (parsed === null) throw new Error("bad context");
     contextChoice = parsed;
+    const last = parseLastResponseId(body);
+    if (last === "invalid") throw new Error("bad lastResponseId");
+    lastResponseId = last;
   } catch {
     return Response.json({ error: "Malformed request body." }, { status: 400 });
   }
@@ -150,6 +216,32 @@ async function handlePost(request: Request) {
       { error: "promptContent is required and must not be empty." },
       { status: 400 },
     );
+  }
+
+  // Task U31p (finding P15-F1): the same Run arriving a second time is
+  // answered with the run it already saved, not sent to the model again
+  // (lib/runOnce.ts). Before the lock: a repeat that arrives while the
+  // first is still answering waits for it here instead of being refused.
+  // Costs one lock check and one row read on every Run.
+  const repeated = await savedRunRepeated(
+    supabase,
+    discussionId,
+    promptContent,
+    lastResponseId,
+  );
+  if (repeated) {
+    console.log(
+      `[run-once] repeated request answered with the saved run, discussionId=${discussionId}`,
+    );
+    return Response.json({
+      response: repeated.response ?? "",
+      resolved_model: repeated.resolved_model,
+      history_turns_left_out: 0,
+      history_model: repeated.model,
+      response_row_id: repeated.id,
+      response_created_at: repeated.created_at,
+      repeated: true,
+    });
   }
 
   // Task U31k (12-D10, 12-D16): a quick question is a thread, so a

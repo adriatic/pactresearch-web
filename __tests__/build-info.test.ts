@@ -92,8 +92,8 @@ describe("buildInfoFrom", () => {
 
 // Task U31o (design 1.2-D3): the prototype's name after the version.
 describe("buildInfoFrom with the prototype name", () => {
-  test("this build is prototype P15", () => {
-    expect(PROTOTYPE_NAME).toBe("P15");
+  test("this build is prototype P16", () => {
+    expect(PROTOTYPE_NAME).toBe("P16");
   });
 
   test("a Preview reads environment, short sha and prototype, by default from lib/prototype.ts", () => {
@@ -101,16 +101,16 @@ describe("buildInfoFrom with the prototype name", () => {
       VERCEL_ENV: "preview",
       VERCEL_GIT_COMMIT_SHA: SHA,
     });
-    expect(info.label).toBe("Preview · 6b649df · P15");
+    expect(info.label).toBe("Preview · 6b649df · P16");
   });
 
   test("a local build and a broken one end with the name too", () => {
-    expect(buildInfoFrom({}).label).toBe("Local dev · P15");
+    expect(buildInfoFrom({}).label).toBe("Local dev · P16");
     expect(buildInfoFrom({ VERCEL_GIT_COMMIT_SHA: SHA }).label).toBe(
-      "Local · 6b649df · P15",
+      "Local · 6b649df · P16",
     );
     expect(buildInfoFrom({ VERCEL_ENV: "production" }).label).toBe(
-      "Production · unknown build · P15",
+      "Production · unknown build · P16",
     );
   });
 

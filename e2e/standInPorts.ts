@@ -44,6 +44,7 @@ const STAND_INS = [
   "p12-name-line",
   "p13-run-dot",
   "p14-proper-name",
+  "p16-one-run",
 ] as const;
 
 export type StandInName = (typeof STAND_INS)[number];

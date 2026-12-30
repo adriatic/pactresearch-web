@@ -146,6 +146,13 @@ export function useDiscussionExecution(
   useEffect(() => {
     historyDiscussionRef.current = discussionId;
   }, [discussionId]);
+  // Task U31p (P15-F1): the discussion whose history has loaded, so a Run
+  // tells the server its newest run only when the page really knows it.
+  const historyLoadedForRef = useRef<string | null>(null);
+  // Task U31p: set from a Run's start to its end, read and written
+  // synchronously, so a second trigger in the same moment (before React
+  // has drawn the disabled button) starts nothing.
+  const runningRef = useRef(false);
   const updateHistory = useCallback(
     (
       forDiscussion: string,
@@ -428,6 +435,7 @@ export function useDiscussionExecution(
       const outgoingContentIsValid =
         contentOwnerRef.current === outgoingDiscussionId;
       activeDiscussionIdRef.current = discussionId;
+      historyLoadedForRef.current = null;
 
       // outgoingDiscussionId === discussionId means this invocation isn't
       // a genuine switch — either the very first claim for this target,
@@ -478,6 +486,7 @@ export function useDiscussionExecution(
       if (cancelled) return;
 
       setHistory(withRememberedLeftOut(historyBody));
+      historyLoadedForRef.current = discussionId;
       const loadedDiscussion = (discussionsBody as DiscussionRow[])[0];
       // An actual unsent draft always wins — it may well differ from any
       // cell's prompt (the user started typing something new). Absent
@@ -608,7 +617,16 @@ export function useDiscussionExecution(
   // reset that choice.
   async function run(context?: ContextChoice): Promise<boolean> {
     if (!discussionId) return false;
+    if (runningRef.current) return false;
+    runningRef.current = true;
     let succeeded = false;
+    // Task U31p (P15-F1): the newest run this page shows, so the server
+    // can tell this Run from the same request arriving again
+    // (lib/runOnce.ts). Left out until the history has loaded.
+    const lastResponseId =
+      historyLoadedForRef.current === discussionId
+        ? (history.at(-1)?.id ?? null)
+        : undefined;
     // Fixed for this call — read once, up front, distinct from
     // contentRef.current below, which keeps tracking live edits made
     // while this run is in flight (the composer isn't disabled during a
@@ -750,6 +768,7 @@ export function useDiscussionExecution(
           discussionId,
           promptContent: submittedContent,
           ...(context ? { context } : {}),
+          ...(lastResponseId !== undefined ? { lastResponseId } : {}),
         }),
       });
       const body = await response.json();
@@ -787,7 +806,9 @@ export function useDiscussionExecution(
           discussionId === activeDiscussionIdRef.current
         ) {
           setHistory((prev) => [
-            ...prev,
+            // Task U31p: a repeated request is answered with a run the
+            // page may already show; it is listed once.
+            ...prev.filter((e) => e.id !== body.response_row_id),
             {
               id: body.response_row_id,
               prompt_text: docToPlainText(submittedContent),
@@ -875,6 +896,7 @@ export function useDiscussionExecution(
     } catch (err) {
       setExecutionError(err instanceof Error ? err.message : String(err));
     } finally {
+      runningRef.current = false;
       setLoading(false);
       setIsStreaming(false);
       await supabase.removeChannel(channel);
