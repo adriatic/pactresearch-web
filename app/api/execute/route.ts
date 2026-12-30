@@ -139,6 +139,22 @@ async function savedRunRepeated(
   }
 }
 
+// The saved run, as /api/execute's answer to the Run it repeats.
+function repeatedRunResponse(run: SavedRun, discussionId: string): Response {
+  console.log(
+    `[run-once] repeated request answered with the saved run, discussionId=${discussionId}`,
+  );
+  return Response.json({
+    response: run.response ?? "",
+    resolved_model: run.resolved_model,
+    history_turns_left_out: 0,
+    history_model: run.model,
+    response_row_id: run.id,
+    response_created_at: run.created_at,
+    repeated: true,
+  });
+}
+
 async function handlePost(request: Request) {
   const requestStartDate = Date.now();
   const supabase = await createClient();
@@ -229,20 +245,7 @@ async function handlePost(request: Request) {
     promptContent,
     lastResponseId,
   );
-  if (repeated) {
-    console.log(
-      `[run-once] repeated request answered with the saved run, discussionId=${discussionId}`,
-    );
-    return Response.json({
-      response: repeated.response ?? "",
-      resolved_model: repeated.resolved_model,
-      history_turns_left_out: 0,
-      history_model: repeated.model,
-      response_row_id: repeated.id,
-      response_created_at: repeated.created_at,
-      repeated: true,
-    });
-  }
+  if (repeated) return repeatedRunResponse(repeated, discussionId);
 
   // Task U31k (12-D10, 12-D16): a quick question is a thread, so a
   // prompt typed in an answered one is a follow-up: it runs like any
@@ -296,6 +299,17 @@ async function handlePost(request: Request) {
   }
 
   if (!acquired) {
+    // Task U31p: the two copies of one Run can arrive together, both find
+    // no run going above, and race for the lock; the one that loses (the
+    // page's own copy, as often as the resent one) waits for the winner
+    // and gets its answer, instead of an error while the run is saved.
+    const repeatedLate = await savedRunRepeated(
+      supabase,
+      discussionId,
+      promptContent,
+      lastResponseId,
+    );
+    if (repeatedLate) return repeatedRunResponse(repeatedLate, discussionId);
     return Response.json(
       { error: "An execution is already in progress for this user." },
       { status: 409 },

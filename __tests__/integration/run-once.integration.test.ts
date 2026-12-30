@@ -229,6 +229,24 @@ describe("one Run, one run (U31p)", () => {
     expect(modelCalls).toBe(1);
   }, 30_000);
 
+  test("two copies of the same Run arriving together save one run, and both get its answer", async () => {
+    countModelCalls(50);
+    const discussionId = await newDiscussion("Sent twice, together");
+    const body = {
+      discussionId,
+      promptContent: plainTextToDoc(PROMPT),
+      lastResponseId: null,
+    };
+
+    const [one, two] = await Promise.all([execute(body), execute(body)]);
+
+    expect([one.status, two.status]).toEqual([200, 200]);
+    const [oneBody, twoBody] = [await one.json(), await two.json()];
+    expect(twoBody.response_row_id).toBe(oneBody.response_row_id);
+    expect(await savedRuns(discussionId)).toHaveLength(1);
+    expect(modelCalls).toBe(1);
+  }, 30_000);
+
   test("asking the same prompt again after its answer arrived runs again", async () => {
     countModelCalls();
     const discussionId = await newDiscussion("Asked again on purpose");
