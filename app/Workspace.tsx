@@ -124,6 +124,10 @@ const MOVED_LABEL: Record<TopBarMovable, string> = {
 const REPORT_PROBLEM_LABEL = "Report a problem…";
 const ABOUT_LABEL = "About pact-web";
 
+// Task U31q: how long after this tab's own Run a lock report is taken as
+// that Run's lock still being released (the Explorer polls every 3 s).
+const OWN_LOCK_RELEASE_MS = 4000;
+
 export function Workspace({
   initialDiscussionId,
   build,
@@ -970,6 +974,32 @@ export function Workspace({
   // seconds). The lock is taken as released the moment this tab's own
   // Run ends, so the button does not stay "Running…" until the next poll.
   const [lockDiscussionId, setLockDiscussionId] = useState<string | null>(null);
+  // Task U31q: the server releases the run lock just after it has sent
+  // the answer (next/server's after()), so a poll answered in that moment
+  // still reports this tab's own, ending Run. Taken as the red dot, it
+  // disabled Run and locked the Context view (closing an open Answer
+  // menu) until the next poll. For a few seconds after this tab's own Run
+  // ends, a lock report is that Run's own lock still being released. A
+  // Run started meanwhile elsewhere shows on the poll after; until then
+  // its lock still refuses a second Run (409).
+  const ownRunEndedAtRef = useRef(0);
+  const wasLoadingRef = useRef(execution.loading);
+  useEffect(() => {
+    if (wasLoadingRef.current && !execution.loading) {
+      ownRunEndedAtRef.current = Date.now();
+    }
+    wasLoadingRef.current = execution.loading;
+  }, [execution.loading]);
+  function lockSeen(discussionId: string | null) {
+    if (
+      discussionId !== null &&
+      Date.now() - ownRunEndedAtRef.current < OWN_LOCK_RELEASE_MS
+    ) {
+      setLockDiscussionId(null);
+      return;
+    }
+    setLockDiscussionId(discussionId);
+  }
   const [ownRunSeen, setOwnRunSeen] = useState(execution.loading);
   if (ownRunSeen !== execution.loading) {
     setOwnRunSeen(execution.loading);
@@ -1123,7 +1153,7 @@ export function Workspace({
                     }
                     onSelectFollowUp={handleFollowUpSelected}
                     onFirstLoad={applyStart}
-                    onExecutingChange={setLockDiscussionId}
+                    onExecutingChange={lockSeen}
                     pactRunning={pactRunning}
                     onNotebooksChange={(notebooks, current) => {
                       setBarNotebooks(notebooks);

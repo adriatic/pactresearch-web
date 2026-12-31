@@ -98,6 +98,56 @@ test.describe("U31p-D2: the Run button while another tab's Run holds the lock", 
   });
 });
 
+test.describe("U31q: this tab's own lock, still being released after its Run", () => {
+  test("a lock report just after this tab's own Run ends does not turn the dot red or disable Run", async ({
+    page,
+    context,
+  }) => {
+    const seeded = await seedSignedIn(context, { tag: "p17-own-lock" });
+    let runEnded = false;
+    // The server's answer arrives; its lock is released just after, so
+    // the next poll (answered here) still reports this discussion's lock.
+    let staleReports = 0;
+    await page.route("**/api/execution-locks", async (route) => {
+      if (runEnded && staleReports < 1) {
+        staleReports++;
+        await route.fulfill({ json: { discussionId: seeded.discussionId } });
+        return;
+      }
+      await route.fulfill({ json: { discussionId: null } });
+    });
+    await page.route("**/api/execute", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      runEnded = true;
+      await route.fulfill({
+        json: {
+          response: "Answer",
+          resolved_model: null,
+          response_row_id: null,
+          response_created_at: null,
+        },
+      });
+    });
+    await openSeededDiscussion(page, seeded);
+    await replaceComposerText(
+      composer(page),
+      "Name one recording Clara Haskil made.",
+    );
+    await runButton(page).click();
+    await expect(runButton(page)).toHaveText("Run", { timeout: 10_000 });
+
+    const seen: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      seen.push(
+        `${await runButton(page).textContent()}|${await runButton(page).isEnabled()}`,
+      );
+      await page.waitForTimeout(100);
+    }
+    expect(staleReports).toBe(1);
+    expect(seen.filter((s) => s !== "Run|true")).toEqual([]);
+  });
+});
+
 test.describe("Part 14: the sign-in page's sent line and notice", () => {
   test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
 
