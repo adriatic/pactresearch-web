@@ -20,7 +20,7 @@
 // deployment.
 //
 // Task U31o (1.2-D3): the label ends with the prototype's name
-// (lib/prototype.ts), for example "Preview · 5b74332 · P16".
+// (lib/prototype.ts), for example "Preview · 5b74332 · P17".
 
 import { PROTOTYPE_NAME } from "@/lib/prototype";
 

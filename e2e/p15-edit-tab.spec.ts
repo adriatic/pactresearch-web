@@ -452,14 +452,14 @@ test("3-D6 with 11-Q1: a run copied into another discussion is a separate run th
   await expect(page.getByText(`The answer to: ${PROMPTS[0]}`)).toBeVisible();
 });
 
-test("1.2-D3: About pact-web and the version line name the prototype, P16", async ({
+test("1.2-D3: About pact-web and the version line name the prototype, P17", async ({
   page,
   context,
 }) => {
   await seed(page, context, "p15-about");
   const about = await openAbout(page);
   await expect(about.locator("[data-build-label]")).toHaveText(
-    /^Local.* · P16$/,
+    /^Local.* · P17$/,
   );
   await about.getByRole("button", { name: "Close" }).click();
   // The sign-in page keeps the version line (U31b-D1), the same way.
@@ -467,7 +467,7 @@ test("1.2-D3: About pact-web and the version line name the prototype, P16", asyn
   const login = await signedOut.newPage();
   await login.goto("/login");
   await expect(login.locator("[data-build-label]")).toHaveText(
-    /^Local.* · P16$/,
+    /^Local.* · P17$/,
   );
   await signedOut.close();
 });

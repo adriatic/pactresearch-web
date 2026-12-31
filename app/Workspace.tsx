@@ -13,7 +13,7 @@ import { AboutDialog, type AboutBuild } from "./AboutDialog";
 import { openReportProblem } from "@/lib/reportProblem";
 import { Explorer } from "./Explorer";
 import { NotebookBar, type NotebookBarEntry } from "./NotebookBar";
-import { sortForNotebookBar } from "@/lib/notebookBar";
+import { sortForNotebookBar, WAIT_FOR_RUN } from "@/lib/notebookBar";
 import {
   isOwnNotebook,
   readStartMemory,
@@ -977,8 +977,12 @@ export function Workspace({
   }
   const pactRunning = execution.loading || lockDiscussionId !== null;
 
+  // Task U31q (U31p-D2): while the dot is red for a Run in another tab
+  // or window (the run lock), the Run button and Command-Return start
+  // nothing; both work again when the dot turns green.
   const canRun =
     !execution.loading &&
+    lockDiscussionId === null &&
     // A provider switch is saved before the next run, so the run goes
     // where the dropdown says.
     !llm.saving &&
@@ -1212,6 +1216,7 @@ export function Workspace({
               onClick={runWithChoice}
               disabled={!canRun}
               data-running={pactRunning ? "true" : undefined}
+              title={pactRunning ? WAIT_FOR_RUN : undefined}
             >
               <span
                 aria-hidden="true"
