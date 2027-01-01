@@ -139,6 +139,24 @@ function placeCursorAfterInsertedImage({ tr, state }: CommandProps): boolean {
   return true;
 }
 
+// Task U69 (U68-D1). After a pasted picture is inserted, write the
+// cursor into the browser's selection once more, at the editor's own
+// selection. In Chromium, with prosemirror-view 1.43 and later, the
+// browser's selection reported the right place (the line after the
+// picture) but Chromium placed the next typed character in front of the
+// picture: its own caret had not followed, and the view no longer
+// rewrites a selection that already reads as correct. Setting the same
+// position again makes Chromium's caret follow. Only for a collapsed
+// cursor in a focused editor; a no-op everywhere else.
+function reassertBrowserCursor(editor: Editor) {
+  const { view, state } = editor;
+  if (!state.selection.empty || !view.hasFocus()) return;
+  const selection = view.dom.ownerDocument.getSelection();
+  if (!selection) return;
+  const { node, offset } = view.domAtPos(state.selection.from);
+  selection.collapse(node, offset);
+}
+
 function countImageNodes(doc: RichContent): number {
   return (doc.content ?? []).filter((node) => node.type === "image").length;
 }
@@ -288,6 +306,7 @@ export function Composer({
             .setImage({ src, alt: file.name })
             .command(placeCursorAfterInsertedImage)
             .run();
+          reassertBrowserCursor(editor);
         }
       } catch (error) {
         setUploadError(
