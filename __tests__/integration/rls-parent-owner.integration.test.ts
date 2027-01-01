@@ -36,8 +36,22 @@ function localQuery<T>(sql: string): T[] {
     ["supabase", "db", "query", "--local", "-o", "json", sql],
     { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
   );
+  // The CLI may print other lines around the JSON (in CI, a notice that
+  // a newer CLI exists comes after it): parse from the first "{" to the
+  // last "}" that gives valid JSON.
   const start = output.indexOf("{");
-  return (JSON.parse(output.slice(start)) as { rows: T[] }).rows;
+  for (
+    let end = output.lastIndexOf("}");
+    end > start;
+    end = output.lastIndexOf("}", end - 1)
+  ) {
+    try {
+      return (JSON.parse(output.slice(start, end + 1)) as { rows: T[] }).rows;
+    } catch {
+      // not the end of the JSON yet
+    }
+  }
+  throw new Error("supabase db query printed no JSON");
 }
 
 const TABLES = [
