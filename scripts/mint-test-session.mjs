@@ -1,36 +1,40 @@
 /**
  * mint-test-session.mjs
  *
- * Run this yourself, locally, whenever CC needs a fresh production session
- * for the dedicated test account. This script uses the Supabase service-role
- * key -- which must NEVER be given to CC or committed anywhere -- to mint a
- * real, valid session for the test user WITHOUT sending or clicking a real
- * magic-link email.
+ * The deployment owner runs this by hand, on their own computer, when a
+ * fresh session for their dedicated Production test account is needed
+ * (for the e2e-prod checks). It mints a real session for that account
+ * WITHOUT sending or clicking a magic-link email, and writes only the
+ * session (access_token, refresh_token, expires_at) to cc-test-session.json
+ * (gitignored). That file, never a key, is what the e2e-prod checks read.
  *
- * It writes only the resulting session (access_token, refresh_token,
- * expires_at) to a local JSON file. That file -- not the service-role key --
- * is the only thing CC ever reads.
+ * Task U64 (U63-D7): the keys are read from ONE file that only this
+ * script reads, .env.mint.local in the repository folder (gitignored by
+ * the ".env*" line in .gitignore). Never from .env.local: Next.js loads
+ * .env.local into the dev server, and the secret key must never be there.
+ * Environment variables are ignored on purpose, for the same reason.
  *
- * SETUP (one-time):
- *   1. In the Supabase dashboard for the production project (lznjqrfjgdrmxgzmkfje),
- *      go to Settings -> API and copy the "service_role" key (NOT the anon key)
- *      and the "anon" "public" key, and the project URL.
- *   2. Add the service-role key to .env.local (already gitignored):
- *        SUPABASE_SERVICE_ROLE_KEY=<the service_role key>
- *      NOTE: .env.local's existing NEXT_PUBLIC_SUPABASE_URL and
- *      NEXT_PUBLIC_SUPABASE_ANON_KEY point at LOCAL DEV Supabase
- *      (127.0.0.1:54321), not production -- this script does NOT reuse
- *      those. Production values go in .env.test.local instead (see below).
- *   3. Add these lines to .env.test.local (already gitignored):
- *        TEST_USER_EMAIL=<the author's test account's email address>
- *        PROD_SUPABASE_URL=https://lznjqrfjgdrmxgzmkfje.supabase.co
- *        PROD_SUPABASE_ANON_KEY=<the production anon/public key>
+ * .env.mint.local holds four lines (values from the Production project's
+ * Supabase dashboard, Settings, API Keys, and the test account's address):
+ *
+ *   PROD_SUPABASE_URL=https://<project-ref>.supabase.co
+ *   PROD_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+ *   PROD_SUPABASE_SECRET_KEY=sb_secret_...
+ *   TEST_USER_EMAIL=<the test account's email address>
+ *
+ * The secret key bypasses row-level security. Create one for this script
+ * alone (named, for example, "mint-test-session"), so it can be revoked on
+ * its own. Legacy keys (JWTs starting with "eyJ") are refused: Supabase is
+ * retiring them.
+ *
+ * If the file or a key is missing, or a key is of the wrong kind, the
+ * script stops with a message naming the file and the key. It never prints
+ * a key's value.
  *
  * USAGE:
  *   node scripts/mint-test-session.mjs
  *
- * Run this again any time CC reports the session has expired or stopped
- * working -- it takes a few seconds and requires no email click.
+ * (MINT_ENV_FILE=<path> reads another file instead; used by the tests.)
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -41,9 +45,17 @@ import path from "path";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-function loadEnvFile(filename) {
-  const filePath = path.join(repoRoot, filename);
-  if (!existsSync(filePath)) return {};
+const ENV_FILE = process.env.MINT_ENV_FILE
+  ? path.resolve(process.env.MINT_ENV_FILE)
+  : path.join(repoRoot, ".env.mint.local");
+const ENV_FILE_NAME = path.basename(ENV_FILE);
+
+function stop(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+function loadEnvFile(filePath) {
   const content = readFileSync(filePath, "utf-8");
   const vars = {};
   for (const line of content.split("\n")) {
@@ -51,49 +63,84 @@ function loadEnvFile(filename) {
     if (!trimmed || trimmed.startsWith("#")) continue;
     const eq = trimmed.indexOf("=");
     if (eq === -1) continue;
-    vars[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+    vars[trimmed.slice(0, eq).trim()] = trimmed
+      .slice(eq + 1)
+      .trim()
+      .replace(/^(["'])(.*)\1$/, "$2");
   }
   return vars;
 }
 
-const localEnv = loadEnvFile(".env.local");
-const testEnv = loadEnvFile(".env.test.local");
-const env = { ...localEnv, ...testEnv, ...process.env };
-
-// Deliberately NOT falling back to NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY --
-// those point at local dev Supabase in this repo's .env.local, and silently
-// using them here would mint a session against the wrong project.
-const SUPABASE_URL = env.PROD_SUPABASE_URL;
-const SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-const ANON_KEY = env.PROD_SUPABASE_ANON_KEY;
-const TEST_USER_EMAIL = env.TEST_USER_EMAIL;
-
-const missing = [];
-if (!SUPABASE_URL) missing.push("PROD_SUPABASE_URL (add to .env.test.local)");
-if (!SERVICE_ROLE_KEY) missing.push("SUPABASE_SERVICE_ROLE_KEY (add to .env.local)");
-if (!ANON_KEY) missing.push("PROD_SUPABASE_ANON_KEY (add to .env.test.local)");
-if (!TEST_USER_EMAIL) missing.push("TEST_USER_EMAIL (add to .env.test.local)");
-
-if (missing.length > 0) {
-  console.error("Missing required configuration:\n  " + missing.join("\n  "));
-  process.exit(1);
+if (!existsSync(ENV_FILE)) {
+  stop(
+    `${ENV_FILE_NAME} was not found in the repository folder.\n` +
+      "Create it with these four lines (see the top of scripts/mint-test-session.mjs):\n" +
+      "  PROD_SUPABASE_URL\n  PROD_SUPABASE_PUBLISHABLE_KEY (sb_publishable_...)\n" +
+      "  PROD_SUPABASE_SECRET_KEY (sb_secret_...)\n  TEST_USER_EMAIL",
+  );
 }
 
-const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+const env = loadEnvFile(ENV_FILE);
+
+const REQUIRED = [
+  ["PROD_SUPABASE_URL", "the Production project's URL"],
+  ["PROD_SUPABASE_PUBLISHABLE_KEY", "a publishable key, sb_publishable_..."],
+  ["PROD_SUPABASE_SECRET_KEY", "a secret key, sb_secret_..."],
+  ["TEST_USER_EMAIL", "the test account's email address"],
+];
+const missing = REQUIRED.filter(([name]) => !env[name]);
+if (missing.length > 0) {
+  stop(
+    `Missing in ${ENV_FILE_NAME}:\n` +
+      missing.map(([name, what]) => `  ${name} (${what})`).join("\n"),
+  );
+}
+
+// The kind of each key, by its start only; the value is never printed.
+const problems = [];
+function checkKey(name, prefix, legacyName) {
+  const value = env[name];
+  if (value.startsWith("eyJ")) {
+    problems.push(
+      `${name} in ${ENV_FILE_NAME} is a legacy ${legacyName} key (a JWT). ` +
+        `Create a new key (${prefix}...) under Settings, API Keys, and use that.`,
+    );
+  } else if (!value.startsWith(prefix)) {
+    problems.push(`${name} in ${ENV_FILE_NAME} does not start with ${prefix}.`);
+  }
+}
+checkKey("PROD_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_", "anon");
+checkKey("PROD_SUPABASE_SECRET_KEY", "sb_secret_", "service_role");
+if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(env.PROD_SUPABASE_URL)) {
+  problems.push(
+    `PROD_SUPABASE_URL in ${ENV_FILE_NAME} is not a Supabase project URL (https://<project-ref>.supabase.co).`,
+  );
+}
+if (problems.length > 0) stop(problems.join("\n"));
+
+const SUPABASE_URL = env.PROD_SUPABASE_URL;
+const TEST_USER_EMAIL = env.TEST_USER_EMAIL;
+
+const adminClient = createClient(SUPABASE_URL, env.PROD_SUPABASE_SECRET_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
-const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const anonClient = createClient(
+  SUPABASE_URL,
+  env.PROD_SUPABASE_PUBLISHABLE_KEY,
+  {
+    auth: { autoRefreshToken: false, persistSession: false },
+  },
+);
 
 async function main() {
   console.log(`Minting a session for ${TEST_USER_EMAIL} ...`);
 
-  const { data: linkData, error: linkError } = await adminClient.auth.admin.generateLink({
-    type: "magiclink",
-    email: TEST_USER_EMAIL,
-  });
+  const { data: linkData, error: linkError } =
+    await adminClient.auth.admin.generateLink({
+      type: "magiclink",
+      email: TEST_USER_EMAIL,
+    });
 
   if (linkError) {
     console.error("Failed to generate link:", linkError.message);
@@ -102,14 +149,17 @@ async function main() {
 
   const hashedToken = linkData?.properties?.hashed_token;
   if (!hashedToken) {
-    console.error("generateLink succeeded but no hashed_token was returned. Response shape may have changed.");
+    console.error(
+      "generateLink succeeded but no hashed_token was returned. Response shape may have changed.",
+    );
     process.exit(1);
   }
 
-  const { data: verifyData, error: verifyError } = await anonClient.auth.verifyOtp({
-    type: "email",
-    token_hash: hashedToken,
-  });
+  const { data: verifyData, error: verifyError } =
+    await anonClient.auth.verifyOtp({
+      type: "email",
+      token_hash: hashedToken,
+    });
 
   if (verifyError) {
     console.error("Failed to verify token:", verifyError.message);
@@ -134,13 +184,17 @@ async function main() {
         email: session.user.email,
       },
       null,
-      2
-    )
+      2,
+    ),
   );
 
   console.log(`Session written to ${outputPath}`);
-  console.log(`Expires at: ${new Date(session.expires_at * 1000).toISOString()}`);
-  console.log("This file is gitignored -- confirm with `git status` that it does not appear as trackable.");
+  console.log(
+    `Expires at: ${new Date(session.expires_at * 1000).toISOString()}`,
+  );
+  console.log(
+    "This file is gitignored -- confirm with `git status` that it does not appear as trackable.",
+  );
 }
 
 main();

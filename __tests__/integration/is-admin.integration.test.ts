@@ -54,7 +54,7 @@ describe("isAdmin / user_roles RLS", () => {
     // below actually need to exercise.
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_roles " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
 
     const status = getLocalSupabaseStatus();

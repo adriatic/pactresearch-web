@@ -56,27 +56,41 @@ export default defineConfig({
       // Task 76: the magic-link sign-in spec runs here too, so the flow
       // is checked in WebKit (Nik's failure was Safari) as well as Chromium.
       testMatch:
-        /(ipad-.*|magic-link-.*|posthog-sign-in-pages|stale-work-area|gone-notice-clears|share-sheet-export|recovered-prompt-pictures|composer-paste-cursor|composer-first-key-at-load|empty-state-hint|sign-out|history-choice|history-cap-note|provider-dropdown-layout|top-bar-layout|p17-run-lock-sign-in-notice)\.spec\.ts/,
+        /(ipad-.*|magic-link-.*|posthog-sign-in-pages|stale-work-area|gone-notice-clears|share-sheet-export|recovered-prompt-pictures|composer-paste-cursor|composer-first-key-at-load|empty-state-hint|sign-out|history-choice|history-cap-note|provider-dropdown-layout|top-bar-layout|p17-run-lock-sign-in-notice|sign-in-captcha)\.spec\.ts/,
     },
   ],
-  webServer: {
-    // Build then serve. Building here rather than relying on a stale
-    // .next means a run can never silently test a previous commit's
-    // bundle -- the failure mode that would make this change worse than
-    // the dev server it replaces.
-    command: "npm run build && npm run start",
-    url: "http://localhost:3000",
-    // Never reuse: a dev server left running from `npm run dev` would
-    // otherwise be picked up and quietly reintroduce Fast Refresh.
-    reuseExistingServer: false,
-    timeout: 180_000,
-    // Task 71: the local stand-in for the model, used only by tests that
-    // store a key "sk-ant-e2e-mock-<port>" (see lib/llm/anthropic.ts).
-    // Task 81: the same for OpenAI, "sk-e2e-mock-openai-<port>"
-    // (lib/llm/openai.ts).
-    env: {
-      PACT_E2E_ANTHROPIC_URL: "http://127.0.0.1:{port}/v1/messages",
-      PACT_E2E_OPENAI_URL: "http://127.0.0.1:{port}/v1/chat/completions",
+  // Task U64 (U63-D2): two more servers from the same build, with
+  // Cloudflare's published Turnstile TEST site keys (public, for testing
+  // only; developers.cloudflare.com/turnstile/troubleshooting/testing/):
+  //   3101 "always passes, invisible", 3102 "always fails, visible".
+  // The sign-in page reads the key at request time (lib/turnstile.ts), so
+  // one build serves CAPTCHA off (3000) and on (3101, 3102). Each waits
+  // for 3000, which builds first. PACT_E2E_SKIP_BUILD=1 reuses an
+  // existing build (scripts/e2e-captcha-stack.sh, after the main run).
+  webServer: [
+    {
+      command: process.env.PACT_E2E_SKIP_BUILD
+        ? "npm run start"
+        : "npm run build && npm run start",
+      url: "http://localhost:3000",
+      reuseExistingServer: false,
+      timeout: 180_000,
+      env: {
+        PACT_E2E_ANTHROPIC_URL: "http://127.0.0.1:{port}/v1/messages",
+        PACT_E2E_OPENAI_URL: "http://127.0.0.1:{port}/v1/chat/completions",
+      },
     },
-  },
+    ...(
+      [
+        [3101, "1x00000000000000000000BB"],
+        [3102, "2x00000000000000000000AB"],
+      ] as const
+    ).map(([port, siteKey]) => ({
+      command: `until curl -s -o /dev/null http://localhost:3000; do sleep 1; done; npm run start -- -p ${port}`,
+      url: `http://localhost:${port}/login`,
+      reuseExistingServer: false,
+      timeout: 240_000,
+      env: { NEXT_PUBLIC_TURNSTILE_SITE_KEY: siteKey },
+    })),
+  ],
 });

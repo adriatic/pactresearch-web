@@ -27,6 +27,12 @@ on:
   pull_request:
     branches: [main]
 
+# Task U64 (U63-D8): the workflow's token may only read the repository.
+# No job writes to GitHub: caches and the Playwright report use the
+# Actions runtime, not this token.
+permissions:
+  contents: read
+
 # The integration job takes minutes, not seconds. Without this, pushing
 # three times in a row leaves three full database stacks grinding away on
 # superseded commits. Only the newest run per branch, or per pull request
@@ -65,10 +71,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: "22.x"
           cache: npm
@@ -160,10 +166,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: "22.x"
           cache: npm
@@ -215,10 +221,10 @@ jobs:
       NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_ci_placeholder_not_a_real_token"
     steps:
       - name: Check out repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: "22.x"
           cache: npm
@@ -294,9 +300,18 @@ jobs:
           PLAYWRIGHT_HTML_OPEN: never
         run: npx playwright test --workers=2 --reporter=list,html --trace=retain-on-failure
 
+      # Task U64 (U63-D2): the sign-in page against the REAL CAPTCHA
+      # check. Restarts the local stack with [auth.captcha] on
+      # (Cloudflare's public TEST secret, in supabase/config.toml) and runs
+      # e2e/sign-in-captcha-stack.spec.ts on the build made above.
+      - name: Sign-in with CAPTCHA on in the local stack
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+        run: scripts/e2e-captcha-stack.sh --reporter=list
+
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |

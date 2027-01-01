@@ -5,4 +5,4 @@
 //
 // Each prototype task changes this one constant. An empty string shows
 // no name (for a build that is not a prototype).
-export const PROTOTYPE_NAME = "P17";
+export const PROTOTYPE_NAME = "P17.1";

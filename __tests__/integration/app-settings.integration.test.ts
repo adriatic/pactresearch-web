@@ -48,11 +48,11 @@ describe("app_settings RLS", () => {
     // hosted project already has these grants by default, the local CLI
     // stack does not.
     runLocalSql(
-      "GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO anon, authenticated, service_role;",
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO authenticated, service_role;",
     );
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_roles " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
 
     const status = getLocalSupabaseStatus();

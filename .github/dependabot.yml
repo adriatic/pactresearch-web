@@ -1,0 +1,34 @@
+# Task U64 (U63-D8). Dependabot opens pull requests for package and
+# GitHub Actions updates, once a week, grouped so each week brings at most
+# a few pull requests. It never merges anything by itself: every pull
+# request runs CI and waits for a person. Security updates (when
+# Dependabot security updates are on in the repository's settings) come
+# as their own pull requests whenever an advisory appears.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    # Task U67. Skip major versions of these two for now:
+    # - @types/node must follow the Node version pact-web runs on
+    #   (.nvmrc and CI), not the newest Node; it moves when Node moves.
+    # - vitest 5 is a separate task, when wanted.
+    # Minor and patch updates of both still come in the group above.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns: ["*"]

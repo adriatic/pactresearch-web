@@ -3,6 +3,7 @@ import {
   parseSignInProblem,
   SIGN_IN_PROBLEM_MESSAGES,
 } from "@/lib/signInProblems";
+import { turnstileSiteKey } from "@/lib/turnstile";
 
 // Task 76. /auth/callback sends a failed sign-in here as ?error=<problem>
 // (see lib/signInProblems.ts); anything unrecognised shows no message
@@ -14,6 +15,9 @@ export default async function LoginPage({
 }) {
   const problem = parseSignInProblem((await searchParams).error);
   return (
-    <LoginForm problem={problem ? SIGN_IN_PROBLEM_MESSAGES[problem] : null} />
+    <LoginForm
+      problem={problem ? SIGN_IN_PROBLEM_MESSAGES[problem] : null}
+      turnstileSiteKey={turnstileSiteKey()}
+    />
   );
 }

@@ -64,6 +64,22 @@ if (token && !isAutomatedBrowser && !isSignInPage) {
     // behaviour, so it cannot quietly re-enable redaction.
     defaults: "2026-05-30",
 
+    // Task U64 (U63-D9, Nik 2026-12-31): the recorder never starts by
+    // itself. It starts only for the deployment's owner: a signed-in
+    // admin in user_roles (asked of /api/session-recording below). Other
+    // people's sessions are never recorded.
+    disable_session_recording: true,
+
+    // Task U64 (U63-D9): the events PostHog still collects for everyone
+    // (page views and autocaptured clicks) keep no text from the page and
+    // no element attributes, so no prompt, answer, notebook or discussion
+    // name can be in them. What remains: the event's name, the element's
+    // tag and position, the page's address (pact-web's addresses hold at
+    // most ids, never text), the browser and screen, and PostHog's own
+    // anonymous id.
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+
     session_recording: {
       // THE masking decision (Nik, 2026-09-24): replays must show
       // prompt/response text exactly as it appears on screen, because
@@ -92,4 +108,13 @@ if (token && !isAutomatedBrowser && !isSignInPage) {
     // costs nothing and avoids ever recording a credential if one is
     // added later.
   });
+
+  // Task U64 (U63-D9): start recording only when the server says this is
+  // the owner. Any failure means no recording.
+  fetch("/api/session-recording", { cache: "no-store" })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((answer: { record?: unknown } | null) => {
+      if (answer?.record === true) posthog.startSessionRecording();
+    })
+    .catch(() => {});
 }

@@ -10,21 +10,56 @@ import {
   newLinkRefusedMessage,
   sentLine,
 } from "@/lib/signInNotice";
+import {
+  CAPTCHA_FAILED_MESSAGE,
+  isCaptchaRefusal,
+  turnstileProblemMessage,
+} from "@/lib/turnstile";
+import { TurnstileError, useTurnstile } from "./useTurnstile";
 
-function requestLink(email: string) {
+// Every request for a sign-in email goes through here: the form's "Send me
+// a link" and the notice's "Send a new link". Task U64 (U63-D2): with
+// Turnstile on, each carries a fresh token as captchaToken.
+function requestLink(email: string, captchaToken?: string) {
   return createClient().auth.signInWithOtp({
     email,
     options: {
       emailRedirectTo: `${window.location.origin}/auth/callback`,
+      ...(captchaToken ? { captchaToken } : {}),
     },
   });
 }
+
+const screenStyle = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  minHeight: "100vh",
+  fontFamily: "sans-serif",
+} as const;
 
 // Task 76: the client half of /login. page.tsx (a server component) reads
 // ?error= from a failed /auth/callback and passes the matching message in
 // as `problem`, so a bounced sign-in explains itself instead of silently
 // showing the empty form again.
-export function LoginForm({ problem }: { problem: string | null }) {
+//
+// Task U64 (U63-D2): with a Turnstile site key (turnstileSiteKey, from
+// page.tsx), every request for a sign-in email carries a fresh Turnstile
+// token as captchaToken, which Supabase Auth checks when CAPTCHA is on in
+// the project. With no site key the page is exactly as before.
+//
+// Task U67 (U64-D5): "Send a new link" (task U31q) asks for a token too.
+// The widget's box is outside both screens (the form, and the sent line
+// with its notice), so the same widget stays on the page when the form
+// gives way to the sent line, and can be asked again.
+export function LoginForm({
+  problem,
+  turnstileSiteKey = null,
+}: {
+  problem: string | null;
+  turnstileSiteKey?: string | null;
+}) {
   const [email, setEmail] = useState("");
   // Task U31q (part 14): when the last link was sent (null: none yet, or
   // the person went back to the form). The sent line and the minute
@@ -41,6 +76,32 @@ export function LoginForm({ problem }: { problem: string | null }) {
   // Set when the request itself fails (e.g. rate limited). Cleared on the
   // next attempt. Replaces `problem` once the user has tried again.
   const [sendError, setSendError] = useState<string | null>(null);
+  // Set when the person check (Turnstile) failed: the alert then offers
+  // "Try again".
+  const [checkFailed, setCheckFailed] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const {
+    containerRef: turnstileRef,
+    getToken: getTurnstileToken,
+    enabled: turnstileEnabled,
+  } = useTurnstile(turnstileSiteKey);
+
+  // A fresh token for one request (none when Turnstile is off), or the
+  // message to show when the check failed or could not load.
+  async function freshCaptchaToken(): Promise<
+    { token: string | undefined } | { problem: string }
+  > {
+    if (!turnstileEnabled) return { token: undefined };
+    try {
+      return { token: await getTurnstileToken() };
+    } catch (checkError) {
+      return {
+        problem: turnstileProblemMessage(
+          checkError instanceof TurnstileError ? checkError.problem : "failed",
+        ),
+      };
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,13 +118,27 @@ export function LoginForm({ problem }: { problem: string | null }) {
     setLoading(true);
 
     setSendError(null);
+    setCheckFailed(false);
 
-    const { error } = await requestLink(typed);
+    const check = await freshCaptchaToken();
+    if ("problem" in check) {
+      setLoading(false);
+      setCheckFailed(true);
+      setSendError(check.problem);
+      return;
+    }
+
+    const { error } = await requestLink(typed, check.token);
 
     setLoading(false);
     // Task 76: this used to say "Check your email" whatever happened, so a
     // rate-limited or failed request looked exactly like a sent one.
     if (error) {
+      if (isCaptchaRefusal(error)) {
+        setCheckFailed(true);
+        setSendError(CAPTCHA_FAILED_MESSAGE);
+        return;
+      }
       setSendError(sendLinkErrorMessage(error));
       return;
     }
@@ -77,14 +152,26 @@ export function LoginForm({ problem }: { problem: string | null }) {
   }
 
   // 14-D2: "Send a new link", to the same address; the minute starts
-  // again. Sent only on this click, never by itself.
+  // again. Sent only on this click, never by itself. With Turnstile on it
+  // asks for a new token first; if the check fails, no email is asked for
+  // and the notice says so (the button stays, to try again).
   async function sendNewLink() {
     setResending(true);
     setResendError(null);
-    const { error } = await requestLink(email);
+    const check = await freshCaptchaToken();
+    if ("problem" in check) {
+      setResending(false);
+      setResendError(check.problem);
+      return;
+    }
+    const { error } = await requestLink(email, check.token);
     setResending(false);
     if (error) {
-      setResendError(newLinkRefusedMessage(error, Date.now()));
+      setResendError(
+        isCaptchaRefusal(error)
+          ? CAPTCHA_FAILED_MESSAGE
+          : newLinkRefusedMessage(error, Date.now()),
+      );
       return;
     }
     setResent(true);
@@ -148,113 +235,93 @@ export function LoginForm({ problem }: { problem: string | null }) {
   // The request's own error wins over the callback's: it is the newer news.
   const message = sendError ?? problem;
 
-  if (sentAt !== null) {
-    return (
-      <main
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          minHeight: "100vh",
-          fontFamily: "sans-serif",
-        }}
-      >
-        <h1>Check your email</h1>
-        <p data-sign-in-sent style={{ maxWidth: "340px", textAlign: "center" }}>
-          {sentLine(email, sentAt)}
+  const sentScreen = sentAt !== null && (
+    <>
+      <h1>Check your email</h1>
+      <p data-sign-in-sent style={{ maxWidth: "340px", textAlign: "center" }}>
+        {sentLine(email, sentAt)}
+      </p>
+      {resent && (
+        <p
+          data-sign-in-newest
+          style={{ maxWidth: "340px", textAlign: "center", marginTop: 0 }}
+        >
+          {NEWEST_LINK_ONLY}
         </p>
-        {resent && (
-          <p
-            data-sign-in-newest
-            style={{ maxWidth: "340px", textAlign: "center", marginTop: 0 }}
-          >
-            {NEWEST_LINK_ONLY}
-          </p>
-        )}
-        {noticeDue && (
-          <div
-            role="status"
-            data-sign-in-notice
+      )}
+      {noticeDue && (
+        <div
+          role="status"
+          data-sign-in-notice
+          style={{
+            width: "340px",
+            boxSizing: "border-box",
+            marginTop: "8px",
+            padding: "12px",
+            border: "1px solid var(--border)",
+            borderRadius: "6px",
+            fontSize: "15px",
+            lineHeight: 1.4,
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <p style={{ margin: 0 }}>{NOTICE_TEXT}</p>
+          <button
+            type="button"
+            onClick={sendNewLink}
+            disabled={resending}
             style={{
-              width: "340px",
-              boxSizing: "border-box",
-              marginTop: "8px",
-              padding: "12px",
-              border: "1px solid var(--border)",
+              padding: "10px",
+              fontSize: "16px",
               borderRadius: "6px",
-              fontSize: "15px",
-              lineHeight: 1.4,
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
+              background: "var(--primary-bg)",
+              color: "var(--primary-text)",
+              border: "none",
+              cursor: "pointer",
             }}
           >
-            <p style={{ margin: 0 }}>{NOTICE_TEXT}</p>
-            <button
-              type="button"
-              onClick={sendNewLink}
-              disabled={resending}
+            {resending ? "Sending..." : "Send a new link"}
+          </button>
+          <button
+            type="button"
+            onClick={chooseDifferentAddress}
+            disabled={resending}
+            style={{
+              padding: "10px",
+              fontSize: "16px",
+              borderRadius: "6px",
+              background: "transparent",
+              color: "inherit",
+              border: "1px solid var(--border)",
+              cursor: "pointer",
+            }}
+          >
+            Use a different email address
+          </button>
+          {resendError && (
+            <p
+              role="alert"
               style={{
+                margin: 0,
                 padding: "10px",
-                fontSize: "16px",
+                border: "1px solid var(--notice-danger-border)",
                 borderRadius: "6px",
-                background: "var(--primary-bg)",
-                color: "var(--primary-text)",
-                border: "none",
-                cursor: "pointer",
+                background: "var(--notice-danger-bg)",
+                color: "var(--notice-danger-text)",
               }}
             >
-              {resending ? "Sending..." : "Send a new link"}
-            </button>
-            <button
-              type="button"
-              onClick={chooseDifferentAddress}
-              disabled={resending}
-              style={{
-                padding: "10px",
-                fontSize: "16px",
-                borderRadius: "6px",
-                background: "transparent",
-                color: "inherit",
-                border: "1px solid var(--border)",
-                cursor: "pointer",
-              }}
-            >
-              Use a different email address
-            </button>
-            {resendError && (
-              <p
-                role="alert"
-                style={{
-                  margin: 0,
-                  padding: "10px",
-                  border: "1px solid var(--notice-danger-border)",
-                  borderRadius: "6px",
-                  background: "var(--notice-danger-bg)",
-                  color: "var(--notice-danger-text)",
-                }}
-              >
-                {resendError}
-              </p>
-            )}
-          </div>
-        )}
-      </main>
-    );
-  }
+              {resendError}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
 
-  return (
-    <main
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        minHeight: "100vh",
-        fontFamily: "sans-serif",
-      }}
-    >
+  const formScreen = sentAt === null && (
+    <>
       <h1>Sign in to PACT</h1>
       {message && (
         <p
@@ -273,9 +340,33 @@ export function LoginForm({ problem }: { problem: string | null }) {
           }}
         >
           {message}
+          {checkFailed && (
+            <>
+              {" "}
+              <button
+                type="button"
+                data-sign-in-check-retry
+                onClick={() => formRef.current?.requestSubmit()}
+                disabled={loading}
+                style={{
+                  marginTop: "8px",
+                  padding: "4px 10px",
+                  fontSize: "15px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--notice-danger-border)",
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                }}
+              >
+                Try again
+              </button>
+            </>
+          )}
         </p>
       )}
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
         style={{
           display: "flex",
@@ -315,6 +406,23 @@ export function LoginForm({ problem }: { problem: string | null }) {
           {loading ? "Sending..." : "Send me a link"}
         </button>
       </form>
+    </>
+  );
+
+  return (
+    <main style={screenStyle}>
+      {sentScreen}
+      {formScreen}
+      {turnstileEnabled && (
+        // Empty unless Cloudflare asks the person to click (appearance
+        // "interaction-only"); then the widget appears here, under the
+        // form or under the notice. It stays mounted on both screens.
+        <div
+          ref={turnstileRef}
+          data-turnstile-widget
+          style={{ marginTop: "12px" }}
+        />
+      )}
     </main>
   );
 }

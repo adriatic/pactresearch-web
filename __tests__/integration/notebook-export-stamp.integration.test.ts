@@ -87,7 +87,7 @@ describe("GET /api/notebooks/export: the build stamp", () => {
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.notebooks, " +
         "public.discussions, public.responses, public.execution_locks " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
     const status = getLocalSupabaseStatus();
     API_URL = status.API_URL;

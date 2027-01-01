@@ -8,6 +8,7 @@ import {
   formatEnvProblems,
   REQUIRED_ENV_VARS,
 } from "./lib/requiredEnv";
+import { securityHeaders } from "./lib/securityHeaders";
 
 // Task 75 round 2b. Turbopack's filesystem build cache (on by default
 // since Next 16.3) is restored by Vercel from the previous deployment, and
@@ -17,6 +18,14 @@ import {
 // it off, 8 of 8 shipped the right CSS, for ~10s more per build. Never
 // reproduced locally. Leave off until a Next upgrade is shown to fix it.
 const nextConfig: NextConfig = {
+  // Task U64 (U63-D4): no "x-powered-by: Next.js" header.
+  poweredByHeader: false,
+  // Task U64 (U63-D4): frame protection, nosniff, Referrer-Policy and a
+  // report-only Content-Security-Policy on every response
+  // (lib/securityHeaders.ts).
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders(process.env) }];
+  },
   experimental: {
     turbopackFileSystemCacheForBuild: false,
   },
