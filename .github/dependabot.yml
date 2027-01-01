@@ -15,26 +15,21 @@ updates:
       npm-minor-and-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
-    # Task U67. Skip major versions of these two for now:
-    # - @types/node must follow the Node version pact-web runs on
-    #   (.nvmrc and CI), not the newest Node; it moves when Node moves.
-    # - vitest 5 is a separate task, when wanted.
-    # Minor and patch updates of both still come in the group above.
     ignore:
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "vitest"
+      # Task U69 (U68-D2): no major version of any npm package comes as a
+      # Dependabot pull request. Majors are taken as planned tasks, each
+      # with its own look (for example @types/node, which follows the Node
+      # version pact-web runs on). Minor and patch updates still come in
+      # the group above.
+      - dependency-name: "*"
         update-types: ["version-update:semver-major"]
       # Task U68 (U67-D1): @opentelemetry/resources 2.12.2, pulled by
       # @vercel/otel 2.3.0, accepts only @opentelemetry/api >=1.3.0 <1.10.0.
       - dependency-name: "@opentelemetry/api"
         versions: [">= 1.10.0"]
-      # Task U68 (U67-D3): eslint 10 is a separate task, when wanted.
-      - dependency-name: "eslint"
-        update-types: ["version-update:semver-major"]
-      # Task U68 (U67-D3): msw 3 is a separate task, when wanted.
-      - dependency-name: "msw"
-        update-types: ["version-update:semver-major"]
+  # Task U69: major versions of GitHub Actions still come, grouped. Every
+  # action updated here runs in CI on its own pull request, so a broken
+  # major fails there and is not merged (as checkout v5 to v7 did not, #39).
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
