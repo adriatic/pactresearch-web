@@ -22,6 +22,31 @@ function runLocalSql(sql: string): void {
   });
 }
 
+// PostgREST's answer while its schema cache does not yet have the table.
+const NOT_IN_SCHEMA_CACHE = "PGRST205";
+const SCHEMA_CACHE_WAIT_MS = 10_000;
+
+// Task U68 (U67-D2): the first read through the API, retried while
+// PostgREST has not yet reloaded its schema cache after the CREATE TABLE
+// (CI run of 2027-01-01 failed here with PGRST205). Any other answer, an
+// error included, is returned at once for the test to judge.
+async function readProbeTableOnceVisible(supabase: SupabaseClient) {
+  const waitUntil = Date.now() + SCHEMA_CACHE_WAIT_MS;
+  for (;;) {
+    const result = await supabase.from(TEST_TABLE).select("*");
+    if (result.error?.code !== NOT_IN_SCHEMA_CACHE) return result;
+    if (Date.now() >= waitUntil) {
+      throw new Error(
+        `PostgREST still cannot see public.${TEST_TABLE} ` +
+          `${SCHEMA_CACHE_WAIT_MS / 1000} seconds after it was created and ` +
+          `a schema reload was asked for (${NOT_IN_SCHEMA_CACHE}: ` +
+          `${result.error.message}).`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 describe("local Supabase wiring", () => {
   let supabase: SupabaseClient;
 
@@ -46,6 +71,11 @@ describe("local Supabase wiring", () => {
     runLocalSql(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON public.${TEST_TABLE} TO service_role;`,
     );
+    // Task U68 (U67-D2). PostgREST learns about a new table only when it
+    // reloads its schema cache, which happens a moment after the CREATE
+    // TABLE. Ask for the reload explicitly; the first read below still
+    // waits for it (readProbeTableOnceVisible).
+    runLocalSql(`NOTIFY pgrst, 'reload schema';`);
   }, 45000);
 
   afterAll(async () => {
@@ -53,9 +83,8 @@ describe("local Supabase wiring", () => {
   });
 
   test("reset leaves the probe table empty, then a row round-trips", async () => {
-    const { data: initialRows, error: initialError } = await supabase
-      .from(TEST_TABLE)
-      .select("*");
+    const { data: initialRows, error: initialError } =
+      await readProbeTableOnceVisible(supabase);
 
     expect(initialError).toBeNull();
     expect(initialRows).toHaveLength(0);
