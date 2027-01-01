@@ -266,3 +266,37 @@ test("a real Cmd/Ctrl+V of a picture, then typing straight away, keeps the pictu
   await expect(images(page)).toHaveCount(1);
   expect(await contentShape(page)).toEqual(["Before.", "[picture]", "After."]);
 });
+
+// Task U69 (U68-D1). The same real Cmd/Ctrl+V, into an EMPTY prompt. With
+// prosemirror-view 1.43 Chromium placed the text typed next in front of
+// the picture, although the cursor read as being after it. The synthetic
+// paste above ("a picture pasted into an empty prompt") showed the same.
+test("a real Cmd/Ctrl+V of a picture into an empty prompt, then typing straight away: the text goes after the picture", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "clipboard permission is chromium-only",
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signInWithOpenDiscussion(page, context);
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 40;
+    canvas.height = 30;
+    const g = canvas.getContext("2d")!;
+    g.fillStyle = "olive";
+    g.fillRect(0, 0, 40, 30);
+    const blob = await new Promise<Blob>((r) =>
+      canvas.toBlob((b) => r(b!), "image/png"),
+    );
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(images(page)).toHaveCount(1, { timeout: 10_000 });
+  await page.keyboard.type("After.");
+  await expect(images(page)).toHaveCount(1);
+  expect(await contentShape(page)).toEqual(["[picture]", "After."]);
+});

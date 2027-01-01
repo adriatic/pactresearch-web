@@ -1117,3 +1117,52 @@ test("11-D13: on a touch screen a long press on an Answer line opens its menu, a
   await target.click();
   await expect(row(page, 2)).toHaveAttribute("data-shown", "true");
 });
+
+// --- Task U69 (U68-D3) ----------------------------------------------
+// The Answer line's menu closed itself when its line moved though nobody
+// scrolled: just after an answer arrives, the Context view's top line can
+// grow and the list scrolls itself (keeping the marked line in sight), so
+// a menu opened at that moment vanished (on the iPad in CI, four times).
+// Now it moves with its line; a scroll the person makes still closes it.
+
+test("U69: the Answer line's menu stays open and moves with its line when the list moves without the person scrolling", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 12 });
+  await openContext(page);
+  const list = panel(page).locator("[data-context-list]");
+  await list.evaluate((el) => (el.scrollTop = 120));
+  const menu = await openAnswerLineMenu(page, 8);
+  const line = row(page, 8);
+  const lineBefore = (await box(line)).y;
+  const menuBefore = (await box(menu)).y;
+  // As pact-web itself scrolls the list (ViewBar.tsx keeps the marked line
+  // in sight): not a wheel, a touch or a key.
+  await list.evaluate((el) => (el.scrollTop -= 40));
+  await expect.poll(async () => (await box(line)).y).not.toBe(lineBefore);
+  const moved = (await box(line)).y - lineBefore;
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(async () => Math.abs((await box(menu)).y - menuBefore - moved))
+    .toBeLessThanOrEqual(2);
+  await menu
+    .getByRole("menuitem", { name: CONTINUE_ITEM, exact: true })
+    .click();
+  await expect(menu).toHaveCount(0);
+});
+
+test("U69: a scroll the person makes over the list still closes the Answer line's menu", async ({
+  page,
+  context,
+}) => {
+  await seed(page, context, { many: 12 });
+  await openContext(page);
+  const list = panel(page).locator("[data-context-list]");
+  await list.evaluate((el) => (el.scrollTop = 120));
+  const menu = await openAnswerLineMenu(page, 8);
+  const listBox = await box(list);
+  await page.mouse.move(listBox.x + 20, listBox.y + listBox.height - 10);
+  await page.mouse.wheel(0, 120);
+  await expect(menu).toHaveCount(0);
+});

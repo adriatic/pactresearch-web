@@ -9,10 +9,10 @@ import { MenuIcon, type MenuIconName } from "./MenuIcons";
 // a point, not from a button: the right-click menu of an Answer line
 // (11.7) in the Context view. It looks like the row menus (RowMenu.tsx,
 // globals.css "Menus") and closes the same ways: Escape, a click outside,
-// a scroll or a resize. Opened from the keyboard (the Menu key or
-// Shift-F10), it sits under the line and its first item takes the focus,
-// so Tab, Enter and Escape work at once; Escape gives the focus back to
-// the line.
+// a scroll the person makes, or a resize. Opened from the keyboard (the
+// Menu key or Shift-F10), it sits under the line and its first item takes
+// the focus, so Tab, Enter and Escape work at once; Escape gives the
+// focus back to the line.
 
 export interface PointMenuItem {
   label: string;
@@ -81,22 +81,50 @@ export function PointMenu({
       }
     }
     const closeQuietly = () => close.current(false);
-    // A scroll closes the menu only if it moved the anchor away from it.
-    // Scroll events come a frame late, so the event of a scroll that
-    // happened just before the menu opened (scrolling the list to a line,
-    // then right-clicking it) must not close it: the anchor's place when
-    // the menu opened is the yardstick, not the event itself.
-    const startTop = anchorRef.current()?.getBoundingClientRect().top ?? null;
+    // A scroll closes the menu only if the person scrolled and that moved
+    // the anchor. Scroll events come a frame late, so the event of a scroll
+    // that happened just before the menu opened (scrolling the list to a
+    // line, then right-clicking it) must not close it: the anchor's place
+    // when the menu opened is the yardstick, not the event itself.
+    //
+    // Task U69 (U68-D3): the anchor also moves when nobody scrolls. Just
+    // after an answer arrives, the Context view's top line can grow to two
+    // lines and push the Answer lines down, and the list's scroll position
+    // is clamped, which fires a scroll event. The menu closed then, under
+    // the person's finger (and in CI, under the test). Now a move with no
+    // scrolling by the person (wheel, touch or a key in the last second)
+    // carries the menu along with its line instead of closing it.
+    let lastAnchorTop =
+      anchorRef.current()?.getBoundingClientRect().top ?? null;
+    let lastUserScroll = -Infinity;
+    const markUserScroll = () => {
+      lastUserScroll = performance.now();
+    };
     function handleScroll() {
       const el = anchorRef.current();
-      if (!el || !el.isConnected || startTop === null) {
+      if (!el || !el.isConnected || lastAnchorTop === null) {
         close.current(false);
         return;
       }
-      if (Math.abs(el.getBoundingClientRect().top - startTop) > 2) {
+      const top = el.getBoundingClientRect().top;
+      const moved = top - lastAnchorTop;
+      if (Math.abs(moved) <= 2) return;
+      if (performance.now() - lastUserScroll < 1000) {
         close.current(false);
+        return;
       }
+      lastAnchorTop = top;
+      setPosition((p) => ({ ...p, top: p.top + moved }));
     }
+    window.addEventListener("wheel", markUserScroll, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchmove", markUserScroll, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("keydown", markUserScroll, true);
     document.addEventListener("pointerdown", handlePointerDown, true);
     document.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("scroll", handleScroll, true);
@@ -105,6 +133,9 @@ export function PointMenu({
       document.removeEventListener("pointerdown", handlePointerDown, true);
       document.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("wheel", markUserScroll, true);
+      window.removeEventListener("touchmove", markUserScroll, true);
+      document.removeEventListener("keydown", markUserScroll, true);
       window.removeEventListener("resize", closeQuietly);
     };
   }, []);
