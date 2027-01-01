@@ -62,11 +62,11 @@ describe("actions on a deleted notebook or discussion", () => {
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.notebooks, " +
         "public.discussions, public.responses, public.execution_locks, " +
-        "public.app_settings TO anon, authenticated, service_role;",
+        "public.app_settings TO authenticated, service_role;",
     );
     runLocalSql(
       "GRANT EXECUTE ON FUNCTION public.try_acquire_execution_lock" +
-        "(uuid, uuid, interval) TO anon, authenticated, service_role;",
+        "(uuid, uuid, interval) TO authenticated, service_role;",
     );
     const status = JSON.parse(
       execFileSync("npx", ["supabase", "status", "-o", "json"], {
@@ -221,6 +221,45 @@ describe("actions on a deleted notebook or discussion", () => {
     expect(lock!.discussion_id).toBe(liveD!.id);
     expect(modelCalls).toBe(0);
     await admin.from("execution_locks").delete().eq("user_id", userId);
+  });
+
+  test("Run on someone else's discussion: the same plain answer, and no lock on it (task U64)", async () => {
+    // Row-level security refuses the lock (42501) before the foreign key
+    // is checked; the route answers "gone", as for a deleted discussion.
+    const { data: other } = await admin.auth.admin.createUser({
+      email: `u64-other-${Date.now()}@example.com`,
+      password: "another person's password 64!",
+      email_confirm: true,
+    });
+    const { data: theirNb } = await admin
+      .from("notebooks")
+      .insert({ user_id: other.user!.id, name: "theirs" })
+      .select()
+      .single();
+    const { data: theirD } = await admin
+      .from("discussions")
+      .insert({
+        notebook_id: theirNb!.id,
+        user_id: other.user!.id,
+        name: "their d",
+      })
+      .select()
+      .single();
+    const before = await rowCounts();
+    const response = await execute.POST(
+      json("/api/execute", "POST", {
+        discussionId: theirD!.id,
+        promptContent: plainTextToDoc("hello"),
+      }),
+    );
+    await expectRefused(response, DISCUSSION_GONE, before);
+    const { count } = await admin
+      .from("execution_locks")
+      .select("*", { count: "exact", head: true })
+      .eq("discussion_id", theirD!.id);
+    expect(count).toBe(0);
+    expect(modelCalls).toBe(0);
+    await admin.auth.admin.deleteUser(other.user!.id);
   });
 
   test("draft save on a deleted discussion", async () => {

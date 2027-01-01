@@ -195,6 +195,22 @@ async function handlePost(request: Request) {
     if (lockError.code === "23503") {
       return Response.json({ error: DISCUSSION_GONE }, { status: 404 });
     }
+    // Task U64 (U63-D1). Row-level security now also checks that the
+    // locked discussion is the caller's, and that check runs before the
+    // foreign key: a deleted discussion (or someone else's) now comes
+    // back as 42501. Only on that error, look the discussion up: if the
+    // caller cannot see it, it is gone for them, with the same plain
+    // answer. Any other 42501 is a real problem and is thrown.
+    if (lockError.code === "42501") {
+      const { data: visible, error: lookupError } = await supabase
+        .from("discussions")
+        .select("id")
+        .eq("id", discussionId)
+        .maybeSingle();
+      if (!lookupError && !visible) {
+        return Response.json({ error: DISCUSSION_GONE }, { status: 404 });
+      }
+    }
     throw lockError;
   }
 

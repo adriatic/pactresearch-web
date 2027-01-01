@@ -33,6 +33,9 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# scripts/mint-test-session.mjs reads its keys only from .env.mint.local
+# (already matched by .env* above; named here so it is never un-ignored).
+.env.mint.local
 !.env.local.example
 
 # vercel
