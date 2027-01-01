@@ -214,10 +214,22 @@ token_verifications = 30
 web3 = 30
 
 # Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
-# [auth.captcha]
-# enabled = true
-# provider = "hcaptcha"
-# secret = ""
+#
+# Task U64 (U63-D2): Cloudflare Turnstile, with Cloudflare's published
+# TEST secret key "always passes" (developers.cloudflare.com/turnstile/
+# troubleshooting/testing/). It is public and works only with Cloudflare's
+# test site keys and their dummy token, never with a real widget; a real
+# deployment sets its own secret in its Supabase project instead.
+#
+# Off here, because with it on every sign-in in the test suite (about a
+# hundred password sign-ins in the integration and browser tests) would
+# need a token. scripts/e2e-captcha-stack.sh turns it on for the browser
+# tests of the real check (e2e/sign-in-captcha-stack.spec.ts), in CI and
+# on a Mac, and puts this file back afterwards.
+[auth.captcha]
+enabled = false
+provider = "turnstile"
+secret = "1x0000000000000000000000000000000AA"
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.

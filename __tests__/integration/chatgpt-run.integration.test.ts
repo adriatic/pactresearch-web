@@ -102,11 +102,11 @@ describe("a run on ChatGPT", () => {
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.notebooks, " +
         "public.discussions, public.responses, public.execution_locks, " +
-        "public.app_settings TO anon, authenticated, service_role;",
+        "public.app_settings TO authenticated, service_role;",
     );
     runLocalSql(
       "GRANT EXECUTE ON FUNCTION public.try_acquire_execution_lock" +
-        "(uuid, uuid, interval) TO anon, authenticated, service_role;",
+        "(uuid, uuid, interval) TO authenticated, service_role;",
     );
     const status = JSON.parse(
       execFileSync("npx", ["supabase", "status", "-o", "json"], {

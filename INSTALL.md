@@ -34,21 +34,23 @@ Names only; never commit a value. Copy [`.env.local.example`](.env.local.example
 
 ### Optional
 
-| Name                                                                                   | What it is                                                                                                       | Where to find it                 |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`                                                    | Analytics. When it is unset, PostHog does not start at all.                                                      | Your PostHog project's settings. |
-| `NEXT_PUBLIC_POSTHOG_HOST`                                                             | The PostHog host; PostHog's default is used when unset.                                                          | Your PostHog project's settings. |
-| `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | Set by Vercel itself, never by you. The build label in the corner and the database check in section 6 read them. | Vercel's system variables.       |
+| Name                                                                                   | What it is                                                                                                                                                                       | Where to find it                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`                                                    | Analytics. When it is unset, PostHog does not start at all.                                                                                                                      | Your PostHog project's settings.    |
+| `NEXT_PUBLIC_POSTHOG_HOST`                                                             | The PostHog host; PostHog's default is used when unset.                                                                                                                          | Your PostHog project's settings.    |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                                       | Cloudflare Turnstile on the sign-in page. When it is unset, there is no widget and no Turnstile script. Set it before switching CAPTCHA on in Supabase (SECURITY.md, checklist). | Cloudflare, Turnstile, your widget. |
+| `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG` | Set by Vercel itself, never by you. The build label in the corner and the database check in section 6 read them.                                                                 | Vercel's system variables.          |
 
 ### Only for tests or for the author's own checks
 
 You do not set these to run pact-web.
 
-| Name                                                                                                                                                  | Used by                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PACT_E2E_ANTHROPIC_URL`, `PACT_E2E_OPENAI_URL`                                                                                                       | The end-to-end and integration tests set these themselves, to send model calls to a local stand-in (`playwright.config.ts`). Never set them in a deployment. |
-| `PACT_E2E_FIRST_KEY`, `U42_CYCLES`, `U42_OUT`, `U20A_SHOTS`, `MODAL_SHOTS_DIR`, `THEME_SWEEP_DIR`, `ROLLUP_SHOTS_DIR`                                 | Opt-in extras of single end-to-end specs (an extra spec, or a folder for screenshots).                                                                       |
-| `PACT_E2E_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `TEST_USER_EMAIL`, `SUPABASE_SERVICE_ROLE_KEY` | Only `e2e-prod/` and `scripts/mint-test-session.mjs`: the author's checks of their own deployment. The app never reads them.                                 |
+| Name                                                                                                                     | Used by                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PACT_E2E_ANTHROPIC_URL`, `PACT_E2E_OPENAI_URL`                                                                          | The end-to-end and integration tests set these themselves, to send model calls to a local stand-in (`playwright.config.ts`). Never set them in a deployment. |
+| `PACT_E2E_FIRST_KEY`, `U42_CYCLES`, `U42_OUT`, `U20A_SHOTS`, `MODAL_SHOTS_DIR`, `THEME_SWEEP_DIR`, `ROLLUP_SHOTS_DIR`    | Opt-in extras of single end-to-end specs (an extra spec, or a folder for screenshots).                                                                       |
+| `PACT_E2E_BASE_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `TEST_USER_EMAIL` | Only `e2e-prod/`: the author's checks of their own deployment. The app never reads them.                                                                     |
+| `PROD_SUPABASE_URL`, `PROD_SUPABASE_PUBLISHABLE_KEY`, `PROD_SUPABASE_SECRET_KEY`, `TEST_USER_EMAIL` in `.env.mint.local` | Only `scripts/mint-test-session.mjs`, which reads that one file and nothing else (never `.env.local`). New keys only; it refuses legacy keys.                |
 
 `supabase/config.toml` also names `OPENAI_API_KEY` (for Supabase Studio's own assistant) and a few `SUPABASE_AUTH_*` secrets for sign-in methods that are switched off. pact-web does not need any of them.
 
@@ -102,6 +104,7 @@ These live only in the dashboard, not in the repository. The menu names below ar
   - Redirect URLs: `https://pact.example.org/auth/callback`. If you deploy Previews to their own Supabase project, add their pattern there. The sign-in link goes to `<the page's own address>/auth/callback` (`app/login/LoginForm.tsx`); if that is not allowed, Supabase quietly sends the user to the Site URL instead.
 - **Authentication, Emails, Magic Link template:** Supabase's default template works, and `/auth/callback` accepts it. The recommended link is the one in [`supabase/templates/magic_link.html`](supabase/templates/magic_link.html) with `id="confirm"`, because a mail scanner that opens it does not use the link up:
   `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email">Sign in</a>`
+- **Security settings:** row-level security and the Security Advisor, new API keys, rate limits, sign-up and password settings, CAPTCHA, security notification emails, MFA and backups are listed, with the dashboard labels and links, in the [checklist for a deployment owner](SECURITY.md#checklist-for-a-deployment-owner). Redirect URLs: exact addresses, **never a wildcard on `vercel.app`** (the checklist says why).
 - **Authentication, Emails, SMTP Settings:** Supabase's built-in mail is for trying things out and has low sending limits. For real use, set up your own SMTP provider there; the author uses Resend. pact-web's code never talks to the mail provider.
 
 ## 6. Deploy to Vercel
@@ -112,6 +115,9 @@ Not checked for this guide (it needs a Vercel account and a hosted Supabase proj
 2. Put the repository on GitHub under your own account, and in Vercel import it from there. Keep the framework Next.js. The build is `npm run build` (`next build`).
 3. In Vercel, under Settings, Environment Variables, add the three required variables (section 2) for Production, and the PostHog pair if you use it.
 4. Deploy. The build log says the environment check passed, or names the variable that is wrong.
+5. Make the Vercel and GitHub settings in the [checklist](SECURITY.md#checklist-for-a-deployment-owner): Secret type for `API_KEY_ENCRYPTION_SECRET`, Deployment Protection, two-factor authentication.
+
+**Security headers.** `next.config.ts` sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, no `X-Powered-By`, and a Content-Security-Policy in **report-only** mode (`lib/securityHeaders.ts`). The policy is built at build time from your Supabase URL and, if set, your PostHog host. Browsers send what it would block to `/api/csp-report`, which writes one short line per blocked source to the server log (Vercel, Logs: search for `[csp-report]`).
 
 **The database check.** `lib/requiredEnv.ts` keeps Preview and Production on separate databases for the author's own deployments. It knows the author's Production project (`PRODUCTION_SUPABASE_REF`), and on Vercel it refuses to build when:
 

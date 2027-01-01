@@ -113,7 +113,7 @@ describe("refine_conversations (local database)", () => {
     // and this file proves it is enough.
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.notebooks " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
 
     const status = getLocalSupabaseStatus();
@@ -341,9 +341,11 @@ describe("refine_conversations (local database)", () => {
     });
 
     test("anon reads nothing and writes nothing", async () => {
+      // Since task U64 (U63-D5) anon has no table rights at all: the read
+      // is refused outright ("permission denied"), not an empty list.
       const { data, error } = await anon.from(TABLE).select("*");
-      expect(error).toBeNull();
-      expect(data).toEqual([]);
+      expect(error?.code).toBe("42501");
+      expect(data).toBeNull();
 
       const notebookId = await newNotebook(a.client, a.userId);
       const { error: insertError } = await anon

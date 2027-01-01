@@ -147,16 +147,16 @@ describe("POST /api/execute", () => {
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.notebooks, " +
         "public.discussions, public.responses, public.execution_locks " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
     // Functions aren't auto-exposed locally either (same config.toml note
     // above covers "tables, views, sequences and functions").
     runLocalSql(
       "GRANT EXECUTE ON FUNCTION public.try_acquire_execution_lock" +
-        "(uuid, uuid, interval) TO anon, authenticated, service_role;",
+        "(uuid, uuid, interval) TO authenticated, service_role;",
     );
     runLocalSql(
-      "GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO anon, authenticated, service_role;",
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO authenticated, service_role;",
     );
 
     const status = getLocalSupabaseStatus();

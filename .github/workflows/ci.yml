@@ -27,6 +27,12 @@ on:
   pull_request:
     branches: [main]
 
+# Task U64 (U63-D8): the workflow's token may only read the repository.
+# No job writes to GitHub: caches and the Playwright report use the
+# Actions runtime, not this token.
+permissions:
+  contents: read
+
 # The integration job takes minutes, not seconds. Without this, pushing
 # three times in a row leaves three full database stacks grinding away on
 # superseded commits. Only the newest run per branch, or per pull request
@@ -293,6 +299,15 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OPEN: never
         run: npx playwright test --workers=2 --reporter=list,html --trace=retain-on-failure
+
+      # Task U64 (U63-D2): the sign-in page against the REAL CAPTCHA
+      # check. Restarts the local stack with [auth.captcha] on
+      # (Cloudflare's public TEST secret, in supabase/config.toml) and runs
+      # e2e/sign-in-captcha-stack.spec.ts on the build made above.
+      - name: Sign-in with CAPTCHA on in the local stack
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+        run: scripts/e2e-captcha-stack.sh --reporter=list
 
       - name: Upload Playwright report
         if: failure()

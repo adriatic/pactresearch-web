@@ -60,11 +60,11 @@ describe("GET/PATCH /api/admin/settings", () => {
     execFileSync("npx", ["supabase", "db", "reset"], { stdio: "inherit" });
 
     runLocalSql(
-      "GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO anon, authenticated, service_role;",
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO authenticated, service_role;",
     );
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_roles " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
 
     const status = getLocalSupabaseStatus();

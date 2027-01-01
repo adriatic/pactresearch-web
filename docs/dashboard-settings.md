@@ -38,20 +38,47 @@ pact-web's wildcard Redirect URL `https://*-<vercel-team>.vercel.app/**` was rem
 
 The sign-in link goes to `<the page's own origin>/auth/callback` (`app/login/LoginForm.tsx`). If that address is not allowed by the project's Redirect URLs, Supabase quietly links to the Site URL instead.
 
+#### Security settings (task U64, 2026-12-31)
+
+What a deployment owner should set is in the [checklist in SECURITY.md](../SECURITY.md#checklist-for-a-deployment-owner). For these projects, none of the settings below has been seen in a dashboard yet. Each row is filled in after Nik's check.
+
+| Setting                                                                      | pact-web-preview | pact-web      | Checked |
+| ---------------------------------------------------------------------------- | ---------------- | ------------- | ------- |
+| Security Advisor: no errors or warnings after the U64 migrations             | not checked      | not checked   | -       |
+| New API keys in use; legacy `anon` and `service_role` disabled               | not checked      | not checked   | -       |
+| CAPTCHA (Attack Protection): on, Cloudflare Turnstile, Secret key **SECRET** | off (not set)    | off (not set) | -       |
+| Allow new users to sign up                                                   | not checked      | not checked   | -       |
+| Password sign-in off (label not confirmed)                                   | not checked      | not checked   | -       |
+| Security notification emails                                                 | not checked      | not checked   | -       |
+| Account MFA for each member                                                  | not checked      | not checked   | -       |
+| Backups                                                                      | not checked      | not checked   | -       |
+
+The Redirect URLs (above) already have no `vercel.app` wildcard on pact-web. pact-web-preview keeps one that ends in the team's slug; U63-D11 asks for a fixed Preview address instead.
+
+#### Cloudflare Turnstile (task U64)
+
+| Setting    | Value                                                                  | Checked |
+| ---------- | ---------------------------------------------------------------------- | ------- |
+| Widget     | not created                                                            | -       |
+| Hostnames  | to be: the Production hostname (and a fixed Preview hostname, if used) | -       |
+| Site key   | in Vercel as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (public); not set        | -       |
+| Secret key | **SECRET**: only in Supabase, CAPTCHA; not set                         | -       |
+
 #### Local Supabase (`supabase/config.toml`)
 
 These come from this repository, not from a dashboard. They are for the local stack only and say nothing about the hosted projects.
 
-| Setting                       | Local value                                                                                                    | Where                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Sending                       | Mailpit catches every email; nothing is sent (`[local_smtp]`, `enabled = true`, web interface on port `54324`) | `supabase/config.toml`, lines 105-108 |
-| Custom SMTP                   | off (`[auth.email.smtp]` is commented out)                                                                     | `supabase/config.toml`, line 240      |
-| Sender                        | Supabase's default (`admin_email` and `sender_name` are commented out)                                         | `supabase/config.toml`, lines 112-113 |
-| Rate limit for sending emails | `2` per hour (`[auth.rate_limit]`, `email_sent`)                                                               | `supabase/config.toml`, line 202      |
-| Minimum interval per user     | `1s` (`[auth.email]`, `max_frequency`)                                                                         | `supabase/config.toml`, line 233      |
-| Site URL                      | `http://127.0.0.1:3000`                                                                                        | `supabase/config.toml`, line 159      |
-| Redirect URLs                 | `https://127.0.0.1:3000`, `http://localhost:3000/auth/callback`                                                | `supabase/config.toml`, line 166      |
-| Magic Link template           | subject `Your Magic Link`, body `supabase/templates/magic_link.html`                                           | `supabase/config.toml`, lines 252-253 |
+| Setting                       | Local value                                                                                                                                  | Where                                    |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Sending                       | Mailpit catches every email; nothing is sent (`[local_smtp]`, `enabled = true`, web interface on port `54324`)                               | `supabase/config.toml`, lines 105-108    |
+| Custom SMTP                   | off (`[auth.email.smtp]` is commented out)                                                                                                   | `supabase/config.toml`, line 240         |
+| Sender                        | Supabase's default (`admin_email` and `sender_name` are commented out)                                                                       | `supabase/config.toml`, lines 112-113    |
+| Rate limit for sending emails | `2` per hour (`[auth.rate_limit]`, `email_sent`)                                                                                             | `supabase/config.toml`, line 202         |
+| Minimum interval per user     | `1s` (`[auth.email]`, `max_frequency`)                                                                                                       | `supabase/config.toml`, line 233         |
+| Site URL                      | `http://127.0.0.1:3000`                                                                                                                      | `supabase/config.toml`, line 159         |
+| Redirect URLs                 | `https://127.0.0.1:3000`, `http://localhost:3000/auth/callback`                                                                              | `supabase/config.toml`, line 166         |
+| Magic Link template           | subject `Your Magic Link`, body `supabase/templates/magic_link.html`                                                                         | `supabase/config.toml`, lines 252-253    |
+| CAPTCHA                       | off; provider `turnstile` with Cloudflare's public TEST secret (passes every token). `scripts/e2e-captcha-stack.sh` turns it on for its test | `supabase/config.toml`, `[auth.captcha]` |
 
 ### Resend (sends the Supabase sign-in emails of both projects)
 
@@ -107,6 +134,8 @@ Names and environments only; every value is **SECRET** or lives only in Vercel. 
 | `API_KEY_ENCRYPTION_SECRET`            | Preview; Production           | `lib/apiKeyCrypto.ts:43`; required at build by `lib/requiredEnv.ts:63`                                                  |
 | `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`    | Production and Preview        | `instrumentation-client.ts:20` (optional: `lib/requiredEnv.ts:74`)                                                      |
 | `NEXT_PUBLIC_POSTHOG_HOST`             | Production and Preview        | `instrumentation-client.ts:21` (optional: `lib/requiredEnv.ts:78`)                                                      |
+
+Not yet in Vercel (task U64): `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (optional; read by `lib/turnstile.ts`, and by `app/login/page.tsx` through it).
 
 No `RESEND_API_KEY` is in the Project tab (seen in Vercel, 2026-12-16).
 

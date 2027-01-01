@@ -92,7 +92,7 @@ describe("/api/discussions", () => {
     runLocalSql(
       "GRANT SELECT, INSERT, UPDATE, DELETE ON public.notebooks, " +
         "public.discussions, public.responses, public.execution_locks " +
-        "TO anon, authenticated, service_role;",
+        "TO authenticated, service_role;",
     );
 
     const status = getLocalSupabaseStatus();

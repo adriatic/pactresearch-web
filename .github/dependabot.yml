@@ -1,0 +1,24 @@
+# Task U64 (U63-D8). Dependabot opens pull requests for package and
+# GitHub Actions updates, once a week, grouped so each week brings at most
+# a few pull requests. It never merges anything by itself: every pull
+# request runs CI and waits for a person. Security updates (when
+# Dependabot security updates are on in the repository's settings) come
+# as their own pull requests whenever an advisory appears.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns: ["*"]

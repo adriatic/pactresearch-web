@@ -9,7 +9,7 @@
 -- evaluated is missing underneath them.
 --
 -- Confirmed live, not assumed: a session for the production test account
--- (nikolaj.ivancic+cctest@gmail.com) got 42501 on all three tables, while
+-- (the production test account) got 42501 on all three tables, while
 -- the exact same session read `notebooks` (a long-established table)
 -- successfully in the same script run -- ruling out a session/auth
 -- problem and narrowing this to these three specific tables.
