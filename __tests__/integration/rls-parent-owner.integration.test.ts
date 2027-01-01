@@ -36,17 +36,24 @@ function localQuery<T>(sql: string): T[] {
     ["supabase", "db", "query", "--local", "-o", "json", sql],
     { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
   );
-  // The CLI may print other lines around the JSON (in CI, a notice that
-  // a newer CLI exists comes after it): parse from the first "{" to the
-  // last "}" that gives valid JSON.
-  const start = output.indexOf("{");
+  // The CLI prints a bare JSON array of rows, or, when it detects an AI
+  // agent's session, an object { boundary, rows, warning }. Other lines
+  // may follow the JSON (in CI, a notice that a newer CLI exists): parse
+  // from the first line that opens JSON to the last closing bracket that
+  // gives valid JSON.
+  const start = output.search(/^[[{]/m);
   for (
-    let end = output.lastIndexOf("}");
+    let end = Math.max(output.lastIndexOf("]"), output.lastIndexOf("}"));
     end > start;
-    end = output.lastIndexOf("}", end - 1)
+    end = Math.max(
+      output.lastIndexOf("]", end - 1),
+      output.lastIndexOf("}", end - 1),
+    )
   ) {
     try {
-      return (JSON.parse(output.slice(start, end + 1)) as { rows: T[] }).rows;
+      const parsed = JSON.parse(output.slice(start, end + 1)) as
+        T[] | { rows: T[] };
+      return Array.isArray(parsed) ? parsed : parsed.rows;
     } catch {
       // not the end of the JSON yet
     }
