@@ -41,6 +41,15 @@ Each run: in the Supabase dashboard, SQL Editor, open a **new, empty query** (no
 
    If any column is **false**: do nothing further and ask for help (Nik: send the row to Claude.ai). Do not run `2-apply.sql` again to "fix" it.
 
+## Applied
+
+Both hosted projects have had the change applied with these files (task U66):
+
+- **pact-web-preview:** 2027-01-01 04:19 UTC.
+- **pact-web (Production):** 2027-01-01 04:57 UTC.
+
+On both, `1-check-before.sql` showed 0 planted rows in all four counts, and `3-check-after.sql` gave `all_ok` true (every column true). The same record is in [docs/dashboard-settings.md](../../../docs/dashboard-settings.md).
+
 ## What the checks do not cover
 
 - `supabase_admin`, a role only Supabase uses, keeps default privileges that give anon rights on tables it creates in `public`. The migration cannot change them (only that role can). pact-web's migrations and the SQL editor create tables as `postgres`, whose defaults the migration does change.

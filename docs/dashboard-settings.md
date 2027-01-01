@@ -55,6 +55,15 @@ What a deployment owner should set is in the [checklist in SECURITY.md](../SECUR
 
 The Redirect URLs (above) already have no `vercel.app` wildcard on pact-web. pact-web-preview keeps one that ends in the team's slug; U63-D11 asks for a fixed Preview address instead.
 
+#### U64 migrations, applied by hand (task U66)
+
+Nik applied the two U64 migrations (`20261231120000_rls_parent_owner.sql` and `20261231120100_anon_table_rights.sql`) by hand in each project's SQL editor, using the files in [`supabase/manual/u64/`](../supabase/manual/u64/README.md). They are not recorded in the projects' migration history (U65-D2).
+
+| Project          | Applied (UTC)    | `1-check-before.sql`   | `3-check-after.sql` |
+| ---------------- | ---------------- | ---------------------- | ------------------- |
+| pact-web-preview | 2027-01-01 04:19 | planted rows 0 (all 4) | `all_ok` true       |
+| pact-web         | 2027-01-01 04:57 | planted rows 0 (all 4) | `all_ok` true       |
+
 #### Cloudflare Turnstile (task U64)
 
 | Setting    | Value                                                                  | Checked |
