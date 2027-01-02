@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { cleanup, render } from "@testing-library/react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -131,6 +133,70 @@ describe("display mode follows where the equation sat", () => {
       <MarkdownResponse content={"Given:\n\n$$\nE = mc^2\n$$\n"} />,
     );
     expect(container.querySelectorAll(".katex-display")).toHaveLength(1);
+  });
+
+  // Task U70 (U69-D3): the katex that typesets answers is the one
+  // rehype-katex loads. This pins what its output must hold for an
+  // equation on its own line, so a change of that katex (an npm override
+  // or a new release) cannot quietly change how answers look.
+  test("a $$ formula on its own line: KaTeX's display output, with MathML and the source kept", () => {
+    const source = "\\frac{1}{2} m v^2 + \\sqrt{x}";
+    const { container } = render(
+      <MarkdownResponse content={`Energy:\n\n$$\n${source}\n$$\n`} />,
+    );
+    const display = container.querySelectorAll(".katex-display");
+    expect(display).toHaveLength(1);
+    const katexRoot = display[0].querySelector(".katex")!;
+    expect(katexRoot).not.toBeNull();
+    // The two halves KaTeX always writes: MathML for screen readers and
+    // the HTML the reader sees.
+    expect(katexRoot.querySelector(".katex-mathml math")).not.toBeNull();
+    expect(
+      katexRoot.querySelector(".katex-mathml math")!.getAttribute("display"),
+    ).toBe("block");
+    expect(katexRoot.querySelector(".katex-html")).not.toBeNull();
+    // The typeset pieces of this formula.
+    expect(katexRoot.querySelector(".katex-html .mfrac")).not.toBeNull();
+    expect(katexRoot.querySelector(".katex-html .sqrt")).not.toBeNull();
+    expect(katexRoot.querySelector(".katex-html .msupsub")).not.toBeNull();
+    // The source survives as the TeX annotation (copying the formula).
+    expect(
+      katexRoot
+        .querySelector('annotation[encoding="application/x-tex"]')!
+        .textContent!.trim(),
+    ).toBe(source);
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(visibleText(container)).not.toContain("$$");
+  });
+
+  // Task U70 (U69-D3): MarkdownResponse loads the stylesheet of
+  // pact-web's own katex, but the markup comes from the katex that
+  // rehype-katex loads. From task 64 on these were two versions (0.18.9
+  // or 0.19.x against 0.16.47), and KaTeX 0.18 renamed its layout
+  // classes (base, strut and sizing became katex-base, katex-strut and
+  // katex-sizing): 124 rules of the stylesheet matched nothing, and
+  // superscripts and subscripts showed at full size ("mc2"). The npm
+  // override in package.json makes both one katex; this keeps them one.
+  test("the KaTeX stylesheet pact-web loads styles the markup it gets: superscripts shrink", () => {
+    const css = readFileSync(
+      createRequire(import.meta.url).resolve("katex/dist/katex.min.css"),
+      "utf8",
+    );
+    const styled = (selector: string) =>
+      new RegExp(
+        selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w-])",
+      ).test(css);
+    const { container } = render(
+      <MarkdownResponse content={"Energy:\n\n$$\nE = mc^2\n$$\n"} />,
+    );
+    // Each row of the formula sits in a "base" span with a "strut".
+    const base = container.querySelector(".katex-html > span")!;
+    const baseClass = [...base.classList].join(".");
+    expect(styled(`.katex .${baseClass}`), `.katex .${baseClass}`).toBe(true);
+    // The superscript's size comes from its sizing class.
+    const sized = container.querySelector('.katex-html [class*="reset-size"]')!;
+    const sizing = [...sized.classList].filter((c) => c !== "mtight").join(".");
+    expect(styled(`.katex .${sizing}`), `.katex .${sizing}`).toBe(true);
   });
 
   test("\\[...\\] on its own is display math", () => {

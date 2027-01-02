@@ -177,6 +177,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Task U70: keep Linux from lending the local Supabase ports
+      # (54320-54329, supabase/config.toml) to outgoing connections. They
+      # sit inside the runner's ephemeral range (32768-60999), so a
+      # connection made while images are pulled could hold one just as a
+      # container binds it: "failed to bind host port 0.0.0.0:54324/tcp:
+      # address already in use" failed `supabase start` three times in
+      # a day (the eslint, #55 and #56 Dependabot runs). Reserved ports
+      # are never picked for outgoing connections; listening is unchanged.
+      - name: Reserve the local Supabase ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
       - name: Start Supabase
         run: npx supabase start
 
@@ -231,6 +242,17 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Task U70: keep Linux from lending the local Supabase ports
+      # (54320-54329, supabase/config.toml) to outgoing connections. They
+      # sit inside the runner's ephemeral range (32768-60999), so a
+      # connection made while images are pulled could hold one just as a
+      # container binds it: "failed to bind host port 0.0.0.0:54324/tcp:
+      # address already in use" failed `supabase start` three times in
+      # a day (the eslint, #55 and #56 Dependabot runs). Reserved ports
+      # are never picked for outgoing connections; listening is unchanged.
+      - name: Reserve the local Supabase ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
 
       - name: Start Supabase
         run: npx supabase start
