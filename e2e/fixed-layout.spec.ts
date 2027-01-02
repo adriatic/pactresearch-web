@@ -125,7 +125,7 @@ test("the composer and Explorer sidebar stay fixed and visible when discussion c
   // exists), so its notebook auto-expands and its history — 15 long
   // response entries — loads without any manual selection.
   const composer = page.getByLabel("Prompt");
-  const runButton = page.getByRole("button", { name: "Run" });
+  const runButton = page.getByRole("button", { name: "Run", exact: true });
   const discussionLink = page.getByRole("treeitem", {
     name: discussionName,
   });
@@ -177,7 +177,7 @@ test("the composer and Explorer sidebar stay fixed and visible when discussion c
   // 100vh, for the iPad keyboard. On a desktop browser that must come out
   // exactly as before: the full window height, top at 0, page unscrolled.
   const fit = await page.evaluate(() => {
-    const workspace = document.querySelector("[data-group]")!;
+    const workspace = document.querySelector("[data-workspace]")!; // Task U31b: the workspace row (it was the panel group until then).
     const rect = workspace.getBoundingClientRect();
     return {
       top: rect.top,

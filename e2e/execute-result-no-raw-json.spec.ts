@@ -174,7 +174,7 @@ test("a successful run never shows the raw JSON result block", async ({
   // "Running..." label is gone, and now checks Run is enabled again,
   // which under the new rule is the same "not stuck" signal an empty
   // composer used to give.
-  await expect(runButton).not.toHaveText("Running...");
+  await expect(runButton).not.toHaveText("Running…");
   await expect(runButton).toBeEnabled();
   await expect(composer).toHaveText("Trigger a mocked successful run");
 

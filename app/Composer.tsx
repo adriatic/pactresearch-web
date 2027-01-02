@@ -68,12 +68,18 @@ const ALLOWED_IMAGE_MIME_TYPES = [
 // editor itself is client-only (immediatelyRender: false). That keeps
 // navigator out of the server render path entirely, so this can never
 // contribute a hydration mismatch.
-function placeholderText(): string {
+// Task U31j (12-D7): in Quick questions the hint's first words read "Ask
+// a quick question" in place of "Enter prompt"; the rest is the same.
+export const QUICK_QUESTION_HINT_LEAD = "Ask a quick question";
+// Task U31k (12-D10): in an answered quick question, the next question is
+// a follow-up, and the hint says so.
+export const QUICK_FOLLOW_UP_HINT_LEAD = "Ask a follow-up question";
+function placeholderText(lead = "Enter prompt"): string {
   const isApple =
     typeof navigator !== "undefined" &&
     /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
   const mod = isApple ? "Cmd" : "Ctrl";
-  return `Enter prompt — ${mod}+V to paste image, ${mod}+Enter to send`;
+  return `${lead} — ${mod}+V to paste image, ${mod}+Enter to send`;
 }
 
 // The Placeholder extension renders nothing on its own -- it only adds
@@ -104,6 +110,10 @@ function placeholderText(): string {
 // keeps the placeholder out of layout flow entirely, so the real caret
 // still sits at the start of the empty line instead of being pushed
 // along by placeholder text occupying the same box.
+// Task U31h: how long a focus request made while the box was read-only
+// waits for it to become editable (see the readOnly effect).
+const FOCUS_WAIT_MS = 5_000;
+
 const PLACEHOLDER_STYLE = `
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
@@ -168,8 +178,10 @@ export function Composer({
   onContentChange,
   onSubmit,
   placeholderOverride,
+  placeholderLead = null,
   focusToken,
   onNaturalHeightChange,
+  readOnly = false,
 }: {
   discussionId: string | null;
   content: RichContent;
@@ -191,6 +203,9 @@ export function Composer({
   // Task 49. When set, replaces the standard hint with the follow-up
   // question the user is replying to. Null restores the normal hint.
   placeholderOverride: string | null;
+  // Task U31j (12-D7). When set, the standard hint's first words
+  // ("Enter prompt"); Quick questions passes QUICK_QUESTION_HINT_LEAD.
+  placeholderLead?: string | null;
   // Bumped by Workspace to request focus. A counter rather than a
   // boolean so two Continue clicks in a row both focus, and an
   // imperative ref handle is avoided for what is really just "this
@@ -201,6 +216,9 @@ export function Composer({
   // ComposerSplit can size the composer by its content up to a cap.
   // Measuring only: it changes nothing about how the editor behaves.
   onNaturalHeightChange?: (height: number) => void;
+  // Task U31h (U31g-D4 b). An answered quick question: its prompt shows
+  // but cannot be edited, and the box does not look editable.
+  readOnly?: boolean;
 }) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -236,6 +254,10 @@ export function Composer({
   useEffect(() => {
     placeholderOverrideRef.current = placeholderOverride;
   }, [placeholderOverride]);
+  const placeholderLeadRef = useRef(placeholderLead);
+  useEffect(() => {
+    placeholderLeadRef.current = placeholderLead;
+  }, [placeholderLead]);
 
   const onSubmitRef = useRef(onSubmit);
   useEffect(() => {
@@ -333,7 +355,9 @@ export function Composer({
       // render's value forever.
       // eslint-disable-next-line react-hooks/refs
       Placeholder.configure({
-        placeholder: () => placeholderOverrideRef.current ?? placeholderText(),
+        placeholder: () =>
+          placeholderOverrideRef.current ??
+          placeholderText(placeholderLeadRef.current ?? undefined),
       }),
       // onPaste/onDrop are native DOM event listeners ProseMirror's own
       // plugin system wires up once the view mounts; they only ever fire
@@ -424,7 +448,34 @@ export function Composer({
   useEffect(() => {
     if (!editor) return;
     editor.view.dispatch(editor.view.state.tr);
-  }, [editor, placeholderOverride]);
+  }, [editor, placeholderOverride, placeholderLead]);
+
+  // Task U31h (U31g-D4 b). Switched without an update event (the second
+  // argument), so making the box read-only never fires onContentChange
+  // and with it a draft save. ProseMirror sets contenteditable="false";
+  // aria-readonly tells assistive technology the same.
+  //
+  // A focus request that arrives while the box is read-only waits for it
+  // to become editable: "+ New quick question" under an answered quick
+  // question asks for focus before the new, empty quick question has
+  // loaded, so for a moment the box still belongs to the answered one.
+  // The wait is short-lived (FOCUS_WAIT_MS) so a stale request never
+  // takes the keyboard later, out of the blue.
+  const pendingFocusAtRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    editor.setEditable(!readOnly, false);
+    if (readOnly) {
+      editor.view.dom.setAttribute("aria-readonly", "true");
+      return;
+    }
+    editor.view.dom.removeAttribute("aria-readonly");
+    const askedAt = pendingFocusAtRef.current;
+    pendingFocusAtRef.current = null;
+    if (askedAt !== null && performance.now() - askedAt < FOCUS_WAIT_MS) {
+      editor.commands.focus("end");
+    }
+  }, [editor, readOnly]);
 
   // Task 49: focus on request. Skips the initial render (focusToken
   // starts at 0) so merely opening a discussion does not steal focus.
@@ -433,6 +484,10 @@ export function Composer({
     if (!editor) return;
     if (lastFocusTokenRef.current === focusToken) return;
     lastFocusTokenRef.current = focusToken;
+    if (!editor.isEditable) {
+      pendingFocusAtRef.current = performance.now();
+      return;
+    }
     editor.commands.focus("end");
   }, [editor, focusToken]);
 
@@ -515,6 +570,7 @@ export function Composer({
   return (
     <div
       ref={boxRef}
+      data-read-only={readOnly ? "true" : undefined}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -533,7 +589,11 @@ export function Composer({
         // functional the whole time (accepts focus, typing, Run enables
         // correctly), it's simply invisible when there's nothing typed
         // into it yet.
-        border: "1px solid var(--border-control)",
+        border: readOnly
+          ? "1px solid transparent"
+          : "1px solid var(--border-control)",
+        background: readOnly ? "var(--view-bar-bg)" : undefined,
+        cursor: readOnly ? "default" : undefined,
         boxSizing: "border-box",
       }}
     >

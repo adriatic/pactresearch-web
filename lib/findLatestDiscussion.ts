@@ -11,10 +11,23 @@ export async function findLatestDiscussion(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<string | null> {
-  const { data: latest, error } = await supabase
-    .from("discussions")
+  // Task U31j (12-D6): never a discussion in a built-in notebook (Quick
+  // questions, Tutorials), so pact-web does not open on one; the browser
+  // then settles on the remembered own notebook (lib/startNotebook.ts).
+  const { data: builtIn, error: builtInError } = await supabase
+    .from("notebooks")
     .select("id")
     .eq("user_id", userId)
+    .eq("is_system", true);
+  if (builtInError) {
+    throw builtInError;
+  }
+  let query = supabase.from("discussions").select("id").eq("user_id", userId);
+  const builtInIds = (builtIn ?? []).map((n) => n.id as string);
+  if (builtInIds.length > 0) {
+    query = query.not("notebook_id", "in", `(${builtInIds.join(",")})`);
+  }
+  const { data: latest, error } = await query
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

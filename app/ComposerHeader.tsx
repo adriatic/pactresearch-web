@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 // The discussion-name/status row that sits directly above the composer,
 // porting pact-mac's own equivalent (task 37): the active discussion's
 // name on the left, a live run-status indicator on the right (elapsed
-// time + a status dot).
+// time; the status dot moved to the Notebook row in task U31c).
 //
 // The elapsed time is a purely CLIENT-SIDE timer, deliberately, and not
 // read from any stored column. discussions.total_time_ms exists in the
@@ -48,9 +48,13 @@ export function ComposerHeader({
   discussionId,
   discussionName,
   isRunning,
+  refreshToken = 0,
 }: {
   discussionId: string | null;
   discussionName: string | null;
+  // Task U31o: bumped after each delete, Undo or Redo in the Edit tab, so
+  // the total is asked again.
+  refreshToken?: number;
   // The active discussion's own run state -- useDiscussionExecution's
   // `loading`, the same value that already gates the header's Run button,
   // so this needs no new execution-state tracking of its own. Covers a
@@ -94,7 +98,7 @@ export function ComposerHeader({
     return () => {
       cancelled = true;
     };
-  }, [discussionId, isRunning]);
+  }, [discussionId, isRunning, refreshToken]);
   const activitySummary = formatActivitySummary(rollup);
   // Milliseconds elapsed in the run this component last observed. Only
   // ever written from the interval callback below and from that effect's
@@ -149,35 +153,19 @@ export function ComposerHeader({
     // Playwright's strict mode. Deliberately not a data-testid either --
     // this repo has no such convention (zero occurrences in app/ or
     // e2e/), and an accessible name is the better hook regardless.
+    //
+    // Task U31j (5-D1): the right side's header panel, the same height and
+    // colour as the left side's "Explorer" heading (globals.css,
+    // .discussion-header). Its title is the open discussion's name itself
+    // (in Quick questions, the quick question's name); its last activity
+    // and run time stay at the right.
     <div
       role="group"
       aria-label="Active discussion"
-      style={{
-        flexShrink: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 12,
-        // 12px horizontal, not the original 8px: task 44 item B gave the
-        // composer directly below and the response panel a 12px inset,
-        // and this row sits immediately above the composer -- leaving it
-        // at 8px would have put the discussion name a few pixels left of
-        // the prompt text it labels.
-        //
-        // Task 85: 10px below rather than 4px, so the composer's box does
-        // not sit right against this row.
-        padding: "6px 12px 10px",
-        fontSize: "0.9em",
-      }}
+      className="discussion-header"
+      data-discussion-header
     >
-      <span
-        style={{
-          fontWeight: "bold",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
+      <h2 className="discussion-header-title" data-discussion-title>
         {/* "Loading..." rather than falling back to the raw discussionId
             -- persistence audit finding E, whose rationale moved here
             with the name itself (task 38) when DiscussionContent's own
@@ -187,82 +175,44 @@ export function ComposerHeader({
         {discussionId
           ? (discussionName ?? "Loading...")
           : "No discussion selected"}
-      </span>
+      </h2>
       {/* Task 55c. Timestamp AND total, which is what was originally
           asked for -- "Last activity 28 Sep 14:32 · 2m 14s", or
           "No runs yet" / "Not measured" when there is nothing real to
           report.
 
           A plain span, deliberately NOT role="status". There is already
-          exactly one status node in this app (the running indicator
-          just below), and report-a-problem.spec.ts targets it with an
+          exactly one status node in this app (the running indicator,
+          on the Notebook row since task U31c), and report-a-problem.spec.ts targets it with an
           unqualified getByRole("status") -- a second one is a
           strict-mode violation, which DiscussionContent.tsx already
           carries a comment about avoiding. This text also changes only
           on a switch or a completed run, so it needs no live region to
           be noticed. */}
       {discussionId && activitySummary && (
-        <span
-          style={{
-            color: "var(--text-muted)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {activitySummary}
-        </span>
+        <span className="discussion-header-activity">{activitySummary}</span>
       )}
-      {/* Task 85: the run status on the right, so the row reads
-          name | activity | status. Task 96 removed the Export button
-          that sat beside it; the tree's row menus export instead. */}
-      {discussionId && (
+      {/* Task 85 put the run status on the right. Task U31c (6-D1) moved
+          its dot, and the role="status" that read it out, to the Notebook
+          row (Explorer.tsx), as the notebook's status. The time of the
+          run in progress, or of the last run in this session, stays here
+          with the discussion it belongs to. */}
+      {discussionId && (isRunning || hasRun) && (
         <span
+          data-run-elapsed
+          title={
+            isRunning ? "Time of the run in progress" : "Time the last run took"
+          }
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
             flexShrink: 0,
+            fontFamily: "monospace",
+            fontSize: "0.85em",
+            color: statusColor,
+            minWidth: "4ch",
+            textAlign: "right",
           }}
         >
-          <span
-            // One live region for the pair, so a screen reader announces
-            // "Running, 12s elapsed" as a single status rather than reading
-            // a decorative dot and a bare number separately.
-            role="status"
-            aria-label={
-              isRunning
-                ? `Running, ${formatElapsed(elapsedMs)} elapsed`
-                : hasRun
-                  ? `Idle, last run took ${formatElapsed(elapsedMs)}`
-                  : "Idle"
-            }
-            style={{ display: "flex", alignItems: "center", gap: 6 }}
-          >
-            <span
-              aria-hidden="true"
-              style={{
-                fontFamily: "monospace",
-                fontSize: "0.85em",
-                color: statusColor,
-                minWidth: "4ch",
-                textAlign: "right",
-              }}
-            >
-              {isRunning || hasRun ? formatElapsed(elapsedMs) : ""}
-            </span>
-            <span
-              aria-hidden="true"
-              title={isRunning ? "Running" : "Idle"}
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: "50%",
-                background: statusColor,
-                transition: "background 0.3s",
-              }}
-            />
-          </span>
+          {formatElapsed(elapsedMs)}
         </span>
       )}
     </div>

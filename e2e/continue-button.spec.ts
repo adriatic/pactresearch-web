@@ -3,6 +3,11 @@ import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { replaceComposerText } from "./composerText";
+import {
+  CONTINUE_ITEM,
+  answerLines,
+  chooseFromAnswerLine,
+} from "./answerLineMenuHelpers";
 
 // Task 49. Continue clears the composer and points its placeholder at the
 // question that response ended on, so a reply can be typed without first
@@ -12,6 +17,11 @@ import { replaceComposerText } from "./composerText";
 // surface ITS OWN trailing question, not the newest one in the
 // discussion. The last test pins that task 44's retained prompt is
 // untouched until Continue is actually pressed.
+//
+// Task U31i (11-D13): Continue is now "Continue from this answer" in an
+// Answer line's menu in the Context view, no longer a button under each
+// answer. The same three answers, the first two from the mouse, the third
+// from the keyboard.
 
 interface LocalSupabaseStatus {
   API_URL: string;
@@ -134,18 +144,11 @@ test("Continue clears and focuses the composer, and surfaces that response's own
   await seed(page, context);
   const prompt = page.getByLabel("Prompt");
 
-  // exact: true, because accessible-name matching is a case-insensitive
-  // SUBSTRING match by default, and task 54 gave every tree row a
-  // "⋮" trigger labelled "Actions for <row name>". This spec's own
-  // seeded rows are named "E2E continue ...", so the loose matcher
-  // silently picked up the notebook's and the discussion's menu
-  // triggers as well -- 5 buttons where 3 were meant. Narrowing the
-  // locator, not the assertion: it still has to be exactly 3.
-  const continueButtons = page.getByRole("button", {
-    name: "Continue",
-    exact: true,
-  });
-  await expect(continueButtons).toHaveCount(3);
+  // Task U31i (11-D13): no Continue button under any answer any more.
+  await expect(
+    page.locator("main").getByRole("button", { name: "Continue" }),
+  ).toHaveCount(0);
+  await expect(await answerLines(page)).toHaveCount(3);
 
   // The composer opens holding the last cell's prompt -- task 44's
   // retained-prompt behaviour. Waited on explicitly rather than assumed:
@@ -169,7 +172,7 @@ test("Continue clears and focuses the composer, and surfaces that response's own
 
   // The FIRST (oldest) response's Continue -- deliberately not the newest,
   // to prove the button is per-cell.
-  await continueButtons.nth(0).click();
+  await chooseFromAnswerLine(page, 1, CONTINUE_ITEM);
   await expect(prompt).toHaveText("");
   // ...and stays cleared: nothing repopulates it behind the click.
   await page.waitForTimeout(500);
@@ -181,7 +184,7 @@ test("Continue clears and focuses the composer, and surfaces that response's own
   );
 
   // The SECOND response surfaces its own question, not the first's.
-  await continueButtons.nth(1).click();
+  await chooseFromAnswerLine(page, 2, CONTINUE_ITEM);
   await expect(prompt).toHaveText("");
   await expect(placeholderOf(page)).toHaveAttribute(
     "data-placeholder",
@@ -190,7 +193,7 @@ test("Continue clears and focuses the composer, and surfaces that response's own
 
   // The THIRD ends in no question: fall back to the standard hint rather
   // than showing something misleading.
-  await continueButtons.nth(2).click();
+  await chooseFromAnswerLine(page, 3, CONTINUE_ITEM, "keyboard");
   await expect(prompt).toHaveText("");
   await expect(placeholderOf(page)).toHaveAttribute(
     "data-placeholder",
@@ -237,10 +240,7 @@ test("task 44's retained prompt is untouched until Continue is pressed", async (
   await page.waitForTimeout(1000);
   await expect(prompt).toHaveText(typed);
 
-  // Only pressing Continue clears it.
-  await page
-    .getByRole("button", { name: "Continue", exact: true })
-    .last()
-    .click();
+  // Only Continue clears it.
+  await chooseFromAnswerLine(page, "last", CONTINUE_ITEM);
   await expect(prompt).toHaveText("");
 });

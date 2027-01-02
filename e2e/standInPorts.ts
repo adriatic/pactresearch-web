@@ -5,7 +5,7 @@
 // out for outgoing connections (Linux 32768 to 60999, macOS 49152 to
 // 65535). Before, the stand-ins used 54390 to 55101, inside both ranges,
 // and once an outgoing socket already held a stand-in's port (EADDRINUSE,
-// main after #25). 21000 to 21209 is also clear of the app (3000),
+// main after #25). 21000 to 21269 is also clear of the app (3000),
 // local Supabase (54320 to 54329) and its inspector (8083).
 //
 // Each stand-in has its own block of ten ports, and the worker's
@@ -38,6 +38,13 @@ const STAND_INS = [
   "ipad-run-key-recovery anthropic",
   "ipad-run-key-recovery openai",
   "account-api-keys",
+  "context-view",
+  "quick-questions",
+  "p11-quick-threads",
+  "p12-name-line",
+  "p13-run-dot",
+  "p14-proper-name",
+  "p16-one-run",
 ] as const;
 
 export type StandInName = (typeof STAND_INS)[number];

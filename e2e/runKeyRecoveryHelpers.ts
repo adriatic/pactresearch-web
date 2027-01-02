@@ -8,6 +8,7 @@ import {
   type KeyUser,
 } from "./keyRecoveryHelpers";
 import { replaceComposerText } from "./composerText";
+import { answerLine } from "./answerLineMenuHelpers";
 
 // Task D17k. Shared by run-key-recovery.spec.ts (Chrome) and
 // ipad-run-key-recovery.spec.ts: a discussion with several long answers,
@@ -45,7 +46,7 @@ export async function seedWithAnswers(
   await page.goto("/");
   await waitForFirstDiscussion(page);
   await openDiscussion(page, seeded.notebookName, seeded.discussionName);
-  await expect(continueButtons(page)).toHaveCount(ANSWERS, { timeout: 15_000 });
+  await expect(answers(page)).toHaveCount(ANSWERS, { timeout: 15_000 });
   return seeded;
 }
 
@@ -53,12 +54,19 @@ export const runBar = (page: Page) =>
   page.getByRole("group", { name: "Run error" });
 export const runBarWords = (page: Page) => runBar(page).getByRole("alert");
 export const prompt = (page: Page) => page.getByLabel("Prompt");
-export const continueButtons = (page: Page) =>
-  page.locator("main").getByRole("button", { name: "Continue", exact: true });
-export const askButtons = (page: Page) =>
-  page
-    .locator("main")
-    .getByRole("button", { name: "Ask about this answer only" });
+// Task U31i (11-D13): Continue and Ask about this answer only are no
+// longer buttons under each answer; they start from an Answer line's menu
+// in the Context view. The newest Answer line is where they start now
+// (the Context view is opened if it is closed).
+export async function newestAnswerLine(page: Page) {
+  const line = (await answerLine(page, "last")).locator("[data-context-show]");
+  // As a person would: the Context view's own list scrolled to it.
+  await line.scrollIntoViewIfNeeded();
+  return line;
+}
+// The answers in the Transcript (counted where the Continue buttons were).
+export const answers = (page: Page) =>
+  page.locator("main [data-transcript-entry]");
 
 /** Types into the composer (replacing what is there) and presses Run. */
 export async function typeAndRun(page: Page, text: string) {

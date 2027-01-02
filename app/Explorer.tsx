@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { resolveCurrentNotebookId } from "@/lib/notebookBar";
 import {
   syncDataLoaderFeature,
   hotkeysCoreFeature,
@@ -8,6 +9,16 @@ import {
 } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
 import { RowMenu } from "./RowMenu";
+import { NotebookBookIcon } from "./NotebookBookIcon";
+import {
+  NEW_QUICK_QUESTION_NAME,
+  builtInLast,
+  isQuickQuestionsNotebook,
+  NEW_NOTEBOOK_FROM_THIS,
+  followUpRowId,
+  followUpRowName,
+} from "@/lib/quickQuestions";
+import { DiscussionIcon } from "./DiscussionIcon";
 import { RenameDialog, type RenameTarget } from "./RenameDialog";
 import { DeleteDialog, type DeleteTarget } from "./DeleteDialog";
 import {
@@ -50,6 +61,9 @@ import { saveOrShareFile } from "@/lib/saveOrShareFile";
 interface Notebook {
   id: string;
   name: string | null;
+  // Task U31g: the built-in Quick questions notebook (lib/quickQuestions).
+  is_system?: boolean | null;
+  category?: string | null;
 }
 
 interface Discussion {
@@ -60,21 +74,100 @@ interface Discussion {
 
 type TreeNodeData =
   | { kind: "root" }
-  | { kind: "notebook"; notebookId: string; name: string }
+  | { kind: "notebook"; notebookId: string; name: string; builtIn: boolean }
   | {
       kind: "discussion";
       discussionId: string;
       notebookId: string;
       name: string;
+      // Task U31g: a quick question (in the built-in notebook).
+      quick: boolean;
+      // Task U31k (12-D17): how many follow-ups it holds (its turns after
+      // the first); each is an indented row under it.
+      followUps: number;
+    }
+  | {
+      // Task U31k (12-D17): a follow-up of a quick question, as an
+      // indented row under the quick question's row.
+      kind: "follow-up";
+      discussionId: string;
+      notebookId: string;
+      turnId: string;
+      name: string;
     }
   | { kind: "empty-placeholder" };
 
-function fetchNotebooks(): Promise<Notebook[]> {
-  return fetch("/api/notebooks").then((response) => response.json());
+// Task U31k: one turn of a quick question (GET /api/quick-questions).
+interface QuickTurn {
+  id: string;
+  discussion_id: string;
+  prompt_text: string | null;
+}
+
+// Task U31g (design part 12): the built-in Quick questions notebook is
+// made, if missing, before the tree's first load in this page, so that
+// load already shows it -- no second load, which would race with
+// everything a first load does. Once per page; a failure is retried on
+// the next load.
+let quickQuestionsEnsured: Promise<void> | null = null;
+function ensureQuickQuestions(): Promise<void> {
+  quickQuestionsEnsured ??= fetch("/api/quick-questions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "ensure" }),
+  }).then(
+    (response) => {
+      if (!response.ok) quickQuestionsEnsured = null;
+    },
+    () => {
+      quickQuestionsEnsured = null;
+    },
+  );
+  return quickQuestionsEnsured;
+}
+
+// Task U31m (U31l-D6 (a)): if Quick questions is still missing from the
+// list after the request that makes it (that request failed, or its
+// answer came too late), the request and the list are tried again, up to
+// QUICK_QUESTIONS_RETRIES more times with a growing short wait, so the
+// book appears without a reload. Seen once in a full local run (task
+// U31l), cause not found: no server error was logged.
+const QUICK_QUESTIONS_RETRIES = 3;
+const QUICK_QUESTIONS_RETRY_MS = 400;
+
+async function fetchNotebooks(): Promise<Notebook[]> {
+  for (let attempt = 0; ; attempt++) {
+    await ensureQuickQuestions();
+    const response = await fetch("/api/notebooks");
+    const notebooks = (await response.json()) as Notebook[];
+    if (
+      !Array.isArray(notebooks) ||
+      notebooks.some((n) => isQuickQuestionsNotebook(n)) ||
+      attempt >= QUICK_QUESTIONS_RETRIES
+    ) {
+      return notebooks;
+    }
+    quickQuestionsEnsured = null;
+    await new Promise((resolve) =>
+      setTimeout(resolve, QUICK_QUESTIONS_RETRY_MS * 2 ** attempt),
+    );
+  }
 }
 
 function fetchDiscussions(): Promise<Discussion[]> {
   return fetch("/api/discussions").then((response) => response.json());
+}
+
+// Task U31k. Null when the turns could not be read: then no quick question
+// is hidden as empty and none shows follow-up rows, rather than every one
+// vanishing.
+function fetchQuickTurns(): Promise<QuickTurn[] | null> {
+  return fetch("/api/quick-questions")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body: { turns?: QuickTurn[] } | null) =>
+      Array.isArray(body?.turns) ? body.turns : null,
+    )
+    .catch(() => null);
 }
 
 const ROOT_ID = "__explorer_root__";
@@ -112,6 +205,11 @@ function persistExpandedItems(expandedItems: string[]) {
   }
 }
 
+// Task U31c: see the tree's hotkeys below.
+function focusIsOnRow(): boolean {
+  return document.activeElement?.getAttribute("role") === "treeitem";
+}
+
 export function Explorer({
   activeDiscussionId,
   selectedNotebookId,
@@ -124,8 +222,19 @@ export function Explorer({
   onDiscussionCreated,
   isRunning,
   refetchToken,
+  rollupsToken = 0,
   onOpenItemGone,
   onNotebookCountChange,
+  chosenNotebookId,
+  onNotebooksChange,
+  onNewQuickQuestion,
+  quickBusy,
+  onCopyToNotebook,
+  onNewNotebookFromQuick,
+  onSelectFollowUp,
+  onFirstLoad,
+  onExecutingChange,
+  pactRunning = false,
 }: {
   activeDiscussionId: string | null;
   // The notebook NotebookCreator's "Add a discussion to this notebook"
@@ -143,6 +252,9 @@ export function Explorer({
   onNotebookDeleted: (
     notebookId: string,
     deletedDiscussionIds: string[],
+    // Task U31l (12-D6): what is left, in the orders /api/notebooks and
+    // /api/discussions give, so the next notebook follows the start rule.
+    remaining?: { notebooks: Notebook[]; discussions: Discussion[] },
   ) => void;
   onDiscussionDeleted: (discussionId: string) => void;
   // Task 54. The header shows the active discussion's name, so a
@@ -163,6 +275,9 @@ export function Explorer({
   // moment they change and the one moment nothing told this tree.
   isRunning: boolean;
   refetchToken: number;
+  // Task U31o: bumped after a delete, Undo or Redo in the Edit tab. Only
+  // the notebooks' totals are asked again; the tree is unchanged.
+  rollupsToken?: number;
   // Task 84. Called when a reload of the tree no longer contains what the
   // work area shows: the open discussion, or -- with no discussion open --
   // the selected notebook. Usually deleted in another tab or window.
@@ -170,9 +285,47 @@ export function Explorer({
   // Task 91. How many notebooks the tree holds, after each load; the
   // work area's hint for no discussion open depends on it.
   onNotebookCountChange: (count: number) => void;
+  // Task U31a (redesign prototype). The notebook last chosen in the
+  // Notebook bar (area 10), or by opening one of its discussions, or by
+  // making it. The Explorer (area 1) shows only the current notebook's
+  // row (2) and its discussion rows (3); which one is current is decided
+  // here, from this tree's own data (resolveCurrentNotebookId), so the
+  // tree never shows a frame of all notebooks first.
+  chosenNotebookId: string | null;
+  // Task U31a. After each load or local change: every notebook, for the
+  // Notebook bar, and which one is current.
+  onNotebooksChange: (
+    notebooks: Notebook[],
+    currentNotebookId: string | null,
+  ) => void;
+  // Task U31g (part 12): start a new quick question, and "Copy to
+  // notebook…" from a quick question's menu (3.1).
+  onNewQuickQuestion: () => void;
+  // A new quick question is being made: its button is off meanwhile.
+  quickBusy: boolean;
+  onCopyToNotebook: (discussionId: string, name: string) => void;
+  // Task U31k (12-D12): "New notebook from this" in a quick question's
+  // menu; and a follow-up's row chosen (12-D17), which opens its quick
+  // question at that follow-up.
+  onNewNotebookFromQuick: (discussionId: string) => void;
+  onSelectFollowUp: (
+    discussionId: string,
+    notebookId: string,
+    turnId: string,
+  ) => void;
+  // Task U31j (12-D6): once, after the first successful load, every
+  // notebook and discussion, so the work area can pick where to start.
+  onFirstLoad?: (notebooks: Notebook[], discussions: Discussion[]) => void;
+  // Task U31m (2-D2, 2-D3): the discussion holding the user's execution
+  // lock (a Run in this tab or another), from the poll below, so the Run
+  // button can show pact-web's state; and that state back, so "New
+  // notebook from this" waits until the Run ends.
+  onExecutingChange?: (discussionId: string | null) => void;
+  pactRunning?: boolean;
 }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [discussions, setDiscussions] = useState<Discussion[]>([]);
+  const [quickTurns, setQuickTurns] = useState<QuickTurn[] | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
@@ -242,14 +395,35 @@ export function Explorer({
     };
   }, []);
 
+  // Task U31h. Which load the "still there?" check below may trust. Each
+  // load is numbered as it starts; a selection made in this tab (a
+  // notebook or discussion just created, a row picked) remembers the
+  // newest number at that moment. A load numbered no higher was sent
+  // before the selection existed, so it cannot say the selection is gone.
+  // Seen once in CI: the tree's first load, sent just before New Notebook
+  // created a notebook, arrived in the same render as "created" -- too
+  // late to be cancelled by the refetch, so the check saw the new notebook
+  // selected and missing from the old list, and said it was deleted in
+  // another tab. Declared before the load effect, so a selection and the
+  // refetch it starts in one render number that refetch as later.
+  const loadSeqRef = useRef(0);
+  const appliedLoadSeqRef = useRef(0);
+  const selectionSeqRef = useRef(0);
+  useEffect(() => {
+    selectionSeqRef.current = loadSeqRef.current;
+  }, [selectedNotebookId, activeDiscussionId]);
+
   useEffect(() => {
     let cancelled = false;
+    const seq = ++loadSeqRef.current;
 
-    Promise.all([fetchNotebooks(), fetchDiscussions()]).then(
-      ([notebooksBody, discussionsBody]) => {
+    Promise.all([fetchNotebooks(), fetchDiscussions(), fetchQuickTurns()]).then(
+      ([notebooksBody, discussionsBody, quickTurnsBody]) => {
         if (!cancelled) {
+          appliedLoadSeqRef.current = seq;
           setNotebooks(notebooksBody);
           setDiscussions(discussionsBody);
+          setQuickTurns(quickTurnsBody);
           setTreeLoadVersion((v) => v + 1);
         }
       },
@@ -289,12 +463,57 @@ export function Explorer({
     // from another tab or window, where a run may have finished.
   }, [refetchToken, isRunning, returnToken]);
 
+  // Task U31o: after an edit in the Edit tab, the totals alone. Like the
+  // rollups above, display-only: a failure leaves the last totals.
+  useEffect(() => {
+    if (rollupsToken === 0) return;
+    let cancelled = false;
+    fetch("/api/activity-rollups")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { notebooks?: Record<string, ActivityRollup> } | null) => {
+        if (!cancelled && body?.notebooks) setNotebookRollups(body.notebooks);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [rollupsToken]);
+
+  // Task U31a. The current notebook (see chosenNotebookId above). Before
+  // the first load there are no notebooks, so it is null and the tree is
+  // empty anyway.
+  // Task U31g: the built-in Quick questions notebook last here, so with
+  // nothing chosen yet the first notebook is still one of the user's own.
+  const currentNotebookId = resolveCurrentNotebookId(
+    (Array.isArray(notebooks) ? builtInLast(notebooks) : []).map((n) => n.id),
+    chosenNotebookId,
+    discussions.find((d) => d.id === activeDiscussionId)?.notebook_id ?? null,
+  );
+  useEffect(() => {
+    if (treeLoadVersion === 0 || !Array.isArray(notebooks)) return;
+    onNotebooksChange(notebooks, currentNotebookId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notebooks, treeLoadVersion, currentNotebookId]);
+
+  // Task U31j (12-D6): the first load decides where pact-web starts.
+  const firstLoadReported = useRef(false);
+  useEffect(() => {
+    if (treeLoadVersion === 0 || firstLoadReported.current) return;
+    if (!Array.isArray(notebooks) || !Array.isArray(discussions)) return;
+    firstLoadReported.current = true;
+    onFirstLoad?.(notebooks, discussions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeLoadVersion]);
+
   // Task 91. After each load (and a local change), tell the work area how
   // many notebooks there are. Not before the first load: until then the
   // count is unknown, and the work area shows no hint.
   useEffect(() => {
     if (treeLoadVersion === 0 || !Array.isArray(notebooks)) return;
-    onNotebookCountChange(notebooks.length);
+    // Task U31g: the built-in notebook is not one the user made.
+    onNotebookCountChange(
+      notebooks.filter((n) => !isQuickQuestionsNotebook(n)).length,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notebooks, treeLoadVersion]);
 
@@ -308,6 +527,10 @@ export function Explorer({
     // A failed load (an error body, not a list) says nothing about what
     // exists, so it never counts as a deletion.
     if (!Array.isArray(discussions) || !Array.isArray(notebooks)) return;
+    // A load sent before the current selection was made says nothing
+    // about it (Task U31h, above); the refetch that selection started
+    // will check.
+    if (appliedLoadSeqRef.current <= selectionSeqRef.current) return;
     if (activeDiscussionId) {
       if (!discussions.some((d) => d.id === activeDiscussionId)) {
         onOpenItemGone("discussion");
@@ -323,6 +546,11 @@ export function Explorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [treeLoadVersion]);
 
+  const onExecutingChangeRef = useRef(onExecutingChange);
+  useEffect(() => {
+    onExecutingChangeRef.current = onExecutingChange;
+  }, [onExecutingChange]);
+
   // 3s poll: frequent enough that "still running" feels live without
   // hammering the DB for what's ultimately a single small row read,
   // scoped to the caller's own lock by RLS. Runs independently of
@@ -334,7 +562,10 @@ export function Explorer({
       fetch("/api/execution-locks")
         .then((response) => response.json())
         .then((body: { discussionId: string | null }) => {
-          if (!cancelled) setExecutingDiscussionId(body.discussionId);
+          if (!cancelled) {
+            setExecutingDiscussionId(body.discussionId);
+            onExecutingChangeRef.current?.(body.discussionId);
+          }
         })
         .catch(() => {
           // Best-effort -- a failed poll just leaves the last-known
@@ -383,7 +614,12 @@ export function Explorer({
 
     if (response.ok) {
       setDeleteTarget(null);
-      onNotebookDeleted(notebookId, deletedDiscussionIds);
+      onNotebookDeleted(notebookId, deletedDiscussionIds, {
+        notebooks: (Array.isArray(notebooks) ? notebooks : []).filter(
+          (n) => n.id !== notebookId,
+        ),
+        discussions: discussions.filter((d) => d.notebook_id !== notebookId),
+      });
       return null;
     }
     if (response.status === 409) {
@@ -525,6 +761,26 @@ export function Explorer({
   // value, never a function, but the declared type allows either.
   const lastTreeStateRef = useRef<Partial<TreeState<TreeNodeData>>>({});
 
+  // Task U31k (12-D15, 12-D17). Each quick question's turns, oldest first.
+  // A quick question with none is not listed (a new one shows once its
+  // first question is sent, so while that first Run is going); its later
+  // turns are its follow-up rows.
+  const quickTurnsOf = new Map<string, QuickTurn[]>();
+  for (const turn of quickTurns ?? []) {
+    const list = quickTurnsOf.get(turn.discussion_id) ?? [];
+    list.push(turn);
+    quickTurnsOf.set(turn.discussion_id, list);
+  }
+  const isQuickDiscussion = (discussion: Discussion) =>
+    isQuickQuestionsNotebook(
+      notebooks.find((n) => n.id === discussion.notebook_id),
+    );
+  const isListed = (discussion: Discussion) =>
+    quickTurns === null ||
+    !isQuickDiscussion(discussion) ||
+    (quickTurnsOf.get(discussion.id)?.length ?? 0) > 0 ||
+    (isRunning && discussion.id === activeDiscussionId);
+
   const tree = useTree<TreeNodeData>({
     rootItemId: ROOT_ID,
     getItemName: (item) => {
@@ -532,6 +788,7 @@ export function Explorer({
       switch (data.kind) {
         case "notebook":
         case "discussion":
+        case "follow-up":
           return data.name;
         case "empty-placeholder":
           return "No discussions yet.";
@@ -539,11 +796,34 @@ export function Explorer({
           return "";
       }
     },
-    isItemFolder: (item) => item.getItemData().kind === "notebook",
+    isItemFolder: (item) => {
+      const data = item.getItemData();
+      return (
+        data.kind === "notebook" ||
+        (data.kind === "discussion" && data.followUps > 0)
+      );
+    },
     dataLoader: {
       getItem: (itemId) => {
         if (itemId === ROOT_ID) return { kind: "root" };
         if (itemId.endsWith("::empty")) return { kind: "empty-placeholder" };
+        if (itemId.includes("::turn::")) {
+          const [discussionId, turnId] = itemId.split("::turn::");
+          const discussion = discussions.find((d) => d.id === discussionId);
+          const turn = quickTurnsOf
+            .get(discussionId)
+            ?.find((t) => t.id === turnId);
+          if (discussion && turn) {
+            return {
+              kind: "follow-up",
+              discussionId,
+              notebookId: discussion.notebook_id,
+              turnId,
+              name: followUpRowName(turn.prompt_text),
+            };
+          }
+          return { kind: "root" };
+        }
         const notebook = notebooks.find((n) => n.id === itemId);
         if (notebook) {
           return {
@@ -557,6 +837,7 @@ export function Explorer({
             // display-layer guard regardless of how an empty name might
             // reach the database).
             name: notebook.name || "Untitled notebook",
+            builtIn: isQuickQuestionsNotebook(notebook),
           };
         }
         const discussion = discussions.find((d) => d.id === itemId);
@@ -566,17 +847,37 @@ export function Explorer({
             discussionId: discussion.id,
             notebookId: discussion.notebook_id,
             name: discussion.name || "Untitled discussion",
+            quick: isQuickDiscussion(discussion),
+            followUps: isQuickDiscussion(discussion)
+              ? Math.max(0, (quickTurnsOf.get(discussion.id)?.length ?? 0) - 1)
+              : 0,
           };
         }
         return { kind: "root" };
       },
       getChildren: (itemId) => {
-        if (itemId === ROOT_ID) return notebooks.map((n) => n.id);
+        // Task U31a: only the current notebook (area 2), not every one.
+        if (itemId === ROOT_ID)
+          return currentNotebookId
+            ? [currentNotebookId]
+            : notebooks.map((n) => n.id);
         const isNotebook = notebooks.some((n) => n.id === itemId);
-        if (!isNotebook) return [];
-        const childDiscussionIds = discussions
-          .filter((d) => d.notebook_id === itemId)
-          .map((d) => d.id);
+        if (!isNotebook) {
+          // Task U31k (12-D17): a quick question's follow-ups, in order.
+          const turns = quickTurnsOf.get(itemId) ?? [];
+          return turns.slice(1).map((t) => followUpRowId(itemId, t.id));
+        }
+        // The API lists discussions oldest first. Task U31h (U31g-D3 b):
+        // in Quick questions only, the newest comes first, right under
+        // "+ New quick question"; every other notebook keeps oldest first.
+        const inOrder = discussions.filter(
+          (d) => d.notebook_id === itemId && isListed(d),
+        );
+        const childDiscussionIds = (
+          isQuickQuestionsNotebook(notebooks.find((n) => n.id === itemId))
+            ? inOrder.reverse()
+            : inOrder
+        ).map((d) => d.id);
         // A notebook with zero discussions still gets a row — a synthetic
         // placeholder child rather than an empty children array, since
         // this data model has no other way to render "No discussions
@@ -597,6 +898,8 @@ export function Explorer({
         onNotebookSelected(data.notebookId);
       } else if (data.kind === "discussion") {
         onSelect(data.discussionId, data.notebookId);
+      } else if (data.kind === "follow-up") {
+        onSelectFollowUp(data.discussionId, data.notebookId, data.turnId);
       }
     },
     // Seeds expandedItems from sessionStorage on mount (read once, via a
@@ -626,9 +929,15 @@ export function Explorer({
     // doesn't touch it either, so doubling it up here isn't needed.
     // Two separate entries, not one: HotkeyConfig only matches a single
     // key (or Shift/Ctrl+key combo) per entry, not a list of alternatives.
+    //
+    // Task U31c: only while the focus is on a row itself. A row's "⋮"
+    // button and its menu's items sit inside the row, and with these
+    // keys taken (and their default prevented) by the tree, Enter and
+    // Space never pressed them: the row menus worked only with a mouse.
     hotkeys: {
       customPrimaryActionEnter: {
         hotkey: "enter",
+        isEnabled: focusIsOnRow,
         preventDefault: true,
         handler: (_e, tree) => {
           tree.getFocusedItem()?.primaryAction();
@@ -636,6 +945,7 @@ export function Explorer({
       },
       customPrimaryActionSpace: {
         hotkey: "space",
+        isEnabled: focusIsOnRow,
         preventDefault: true,
         handler: (_e, tree) => {
           tree.getFocusedItem()?.primaryAction();
@@ -663,7 +973,32 @@ export function Explorer({
   useEffect(() => {
     tree.rebuildTree();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notebooks, discussions]);
+  }, [
+    notebooks,
+    discussions,
+    currentNotebookId,
+    quickTurns,
+    isRunning,
+    activeDiscussionId,
+  ]);
+
+  // Task U31k (12-D17): the open quick question shows its follow-ups,
+  // unfolded when it is opened and when a follow-up is added; folding it
+  // with ▶ afterwards is left alone.
+  const unfoldedForRef = useRef<string | null>(null);
+  const activeFollowUps =
+    activeDiscussionId && quickTurns
+      ? Math.max(0, (quickTurnsOf.get(activeDiscussionId)?.length ?? 0) - 1)
+      : 0;
+  useEffect(() => {
+    if (!activeDiscussionId || activeFollowUps === 0) return;
+    const key = `${activeDiscussionId}:${activeFollowUps}`;
+    if (unfoldedForRef.current === key) return;
+    unfoldedForRef.current = key;
+    const row = tree.getItemInstance(activeDiscussionId);
+    if (row && !row.isExpanded()) row.expand();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDiscussionId, activeFollowUps]);
 
   // A restored/selected discussion must never be invisible behind a
   // collapsed row — ports pact-react-v3's fix for the same gap (first
@@ -697,6 +1032,17 @@ export function Explorer({
     }
   }
 
+  // Task U31a. A notebook just made current shows its discussion rows
+  // (3) at once: expanded once each time the current notebook changes,
+  // and left alone after that, so the user can still collapse it.
+  const [autoExpandedCurrentId, setAutoExpandedCurrentId] = useState<
+    string | null
+  >(null);
+  if (currentNotebookId && currentNotebookId !== autoExpandedCurrentId) {
+    setAutoExpandedCurrentId(currentNotebookId);
+    setPendingAutoExpandNotebookId(currentNotebookId);
+  }
+
   useEffect(() => {
     if (!pendingAutoExpandNotebookId) return;
     const notebookItem = tree.getItemInstance(pendingAutoExpandNotebookId);
@@ -708,7 +1054,12 @@ export function Explorer({
 
   return (
     <section>
-      <h2>Explorer</h2>
+      {/* Task U31c, 1-D3: the "Explorer" heading is now over both left
+          panels (Workspace). The Notebook row stays at the top while a
+          long list of discussions scrolls (3-D1, globals.css). */}
+      {/* Task U31m (2-D2): the running/idle status, with its dot and
+          the one role="status", moved to the Run button in the Top bar
+          (Workspace.tsx): it is pact-web's state, not one notebook's. */}
       {deleteError && <p>{deleteError}</p>}
       {exportError && <p>{exportError}</p>}
       <RenameDialog
@@ -733,6 +1084,22 @@ export function Explorer({
           onDiscussionCreated(discussionId);
         }}
       />
+      {/* Task U31g (12-D1): in Quick questions, the plain way to start
+          one. The new quick question opens with an empty Composer. */}
+      {isQuickQuestionsNotebook(
+        notebooks.find((n) => n.id === currentNotebookId),
+      ) && (
+        <div className="explorer-quick-new">
+          <button
+            type="button"
+            data-new-quick-question
+            disabled={quickBusy}
+            onClick={onNewQuickQuestion}
+          >
+            + {NEW_QUICK_QUESTION_NAME}
+          </button>
+        </div>
+      )}
       <div {...tree.getContainerProps("Explorer")}>
         {tree.getItems().map((item) => {
           const data = item.getItemData();
@@ -750,19 +1117,21 @@ export function Explorer({
                   color: "var(--text-faint)",
                 }}
               >
-                No discussions yet.
+                {isQuickQuestionsNotebook(
+                  notebooks.find((n) => `${n.id}::empty` === item.getId()),
+                )
+                  ? "No quick questions yet."
+                  : "No discussions yet."}
               </div>
             );
           }
 
           if (data.kind === "notebook") {
             const isExpanded = item.isExpanded();
-            // Same kind of signal as a discussion's bold "active" text,
-            // but a background rather than font-weight -- notebook names
-            // render as an <h3>, already bold by default, so font-weight
-            // alone wouldn't be visible here the way it is on a
-            // discussion's plain <span>.
-            const isSelected = data.notebookId === selectedNotebookId;
+            // Task U31l (3-D5): no highlight band here any more. The band
+            // sits on the open discussion's row; the Notebook row (2) is
+            // marked as the current notebook by its name (and since task
+            // U31m, 2-D2, no status dot: that is in the Run button).
             // Empty string when the rollup has not arrived yet, which
             // renders nothing rather than a flash of "No runs yet" that
             // then changes its mind.
@@ -773,13 +1142,16 @@ export function Explorer({
               <div
                 key={item.getId()}
                 {...item.getProps()}
+                className="explorer-notebook-row"
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
                   padding: `4px 8px 4px ${paddingLeft}px`,
                   cursor: "pointer",
-                  background: isSelected ? "var(--selected)" : "transparent",
+                  // Opaque, not transparent (task U31b): the row is
+                  // sticky, and discussions scroll under it.
+                  background: "var(--background)",
                 }}
               >
                 <span
@@ -788,7 +1160,10 @@ export function Explorer({
                 >
                   {isExpanded ? "▼" : "▶"}
                 </span>
-                <span aria-hidden="true">📓</span>
+                {/* Task U31c, 2-D1: the same book as in the Notebook
+                    bar, smaller, with no letters. Blue: this is the
+                    current notebook, as its book in the bar. */}
+                <NotebookBookIcon letters="" selected size={24} />
                 {/* Name and rollup stacked, with the heading holding
                     ONLY the name. The rollup lived inside the <h3>
                     first, which made the heading's own text "Alpha\nNo
@@ -797,7 +1172,22 @@ export function Explorer({
                     text, and wrong regardless: the heading is the
                     notebook's title, not a place to park metadata. */}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <h3 style={{ margin: 0, fontSize: "1em" }}>{data.name}</h3>
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 7 }}
+                  >
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "1em",
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {data.name}
+                    </h3>
+                  </div>
                   {/* Task 55c. The notebook's measured total.
 
                       aria-hidden, and that is a real trade rather than
@@ -828,41 +1218,92 @@ export function Explorer({
                 </div>
                 <RowMenu
                   label={`Actions for ${data.name}`}
-                  items={[
-                    {
-                      // First: the one constructive action, ahead of
-                      // three that act on what already exists. It also
-                      // keeps Delete last, furthest from the pointer's
-                      // resting place when the menu opens.
-                      label: "Add discussion",
-                      onSelect: () =>
-                        setAddTarget({
-                          notebookId: data.notebookId,
-                          notebookName: data.name,
-                        }),
-                    },
-                    {
-                      label: "Rename",
-                      onSelect: () =>
-                        setRenameTarget({
-                          kind: "notebook",
-                          id: data.notebookId,
-                          name: data.name,
-                        }),
-                    },
-                    {
-                      label: "Export",
-                      onSelect: () =>
-                        handleExportNotebook(data.notebookId, data.name),
-                    },
-                    {
-                      label: "Delete notebook",
-                      destructive: true,
-                      onSelect: () =>
-                        handleDeleteNotebook(data.notebookId, data.name),
-                    },
-                  ]}
+                  items={
+                    // Task U31g (12-D1): the built-in Quick questions
+                    // notebook has no Rename and no Delete. Task U31i
+                    // (12-D5): nor "New quick question" -- the button at
+                    // the top of the Explorer is the only way to start one.
+                    data.builtIn
+                      ? [
+                          {
+                            label: "Export",
+                            icon: "export",
+                            onSelect: () =>
+                              handleExportNotebook(data.notebookId, data.name),
+                          },
+                        ]
+                      : [
+                          {
+                            // First: the one constructive action, ahead of
+                            // three that act on what already exists. It also
+                            // keeps Delete last, furthest from the pointer's
+                            // resting place when the menu opens.
+                            label: "Add discussion",
+                            icon: "add-discussion",
+                            onSelect: () =>
+                              setAddTarget({
+                                notebookId: data.notebookId,
+                                notebookName: data.name,
+                              }),
+                          },
+                          {
+                            label: "Rename",
+                            icon: "rename",
+                            onSelect: () =>
+                              setRenameTarget({
+                                kind: "notebook",
+                                id: data.notebookId,
+                                name: data.name,
+                              }),
+                          },
+                          {
+                            label: "Export",
+                            icon: "export",
+                            onSelect: () =>
+                              handleExportNotebook(data.notebookId, data.name),
+                          },
+                          {
+                            label: "Delete notebook",
+                            icon: "delete",
+                            destructive: true,
+                            onSelect: () =>
+                              handleDeleteNotebook(data.notebookId, data.name),
+                          },
+                        ]
+                  }
                 />
+              </div>
+            );
+          }
+
+          if (data.kind === "follow-up") {
+            return (
+              <div
+                key={item.getId()}
+                {...item.getProps()}
+                className="explorer-follow-up-row"
+                data-follow-up-row={data.turnId}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  // Past the quick question's ▶ and speech bubbles, so
+                  // the ↳ starts under its name and the follow-up's own
+                  // words sit clearly further in.
+                  padding: `2px 8px 2px ${paddingLeft + 28}px`,
+                  cursor: "pointer",
+                }}
+              >
+                <span aria-hidden="true" className="explorer-follow-up-mark">
+                  ↳
+                </span>
+                <span
+                  className="explorer-discussion-name explorer-follow-up-name"
+                  data-follow-up-name
+                  title={data.name}
+                >
+                  {data.name}
+                </span>
               </div>
             );
           }
@@ -870,10 +1311,28 @@ export function Explorer({
           // data.kind === "discussion"
           const isActive = data.discussionId === activeDiscussionId;
           const isExecuting = data.discussionId === executingDiscussionId;
+          const rowProps = item.getProps();
+          const hasFollowUps = data.followUps > 0;
           return (
             <div
               key={item.getId()}
-              {...item.getProps()}
+              {...rowProps}
+              // Task U31k (12-D17): a quick question with follow-ups is a
+              // folder in the tree, but a click on its row only opens it;
+              // its ▶ folds and unfolds (and Arrow Left and Right).
+              onClick={
+                hasFollowUps
+                  ? () => {
+                      item.setFocused();
+                      item.primaryAction();
+                    }
+                  : rowProps.onClick
+              }
+              data-follow-ups={data.quick ? data.followUps : undefined}
+              // Task U31l (3-D5): the open discussion's row (and in Quick
+              // questions the open quick question's row) carries the
+              // blue highlight band, as well as its bold name.
+              data-open={isActive ? "true" : undefined}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -881,10 +1340,40 @@ export function Explorer({
                 padding: `2px 8px 2px ${paddingLeft}px`,
                 cursor: "pointer",
                 fontWeight: isActive ? "bold" : "normal",
+                background: isActive ? "var(--selected)" : undefined,
               }}
             >
-              <span aria-hidden="true">💬</span>
-              <span style={{ flex: 1 }}>{data.name}</span>
+              {data.quick && (
+                <span
+                  aria-hidden="true"
+                  data-fold-toggle={hasFollowUps ? "" : undefined}
+                  className="explorer-fold-toggle"
+                  onClick={
+                    hasFollowUps
+                      ? (e) => {
+                          e.stopPropagation();
+                          if (item.isExpanded()) item.collapse();
+                          else item.expand();
+                        }
+                      : undefined
+                  }
+                >
+                  {hasFollowUps ? (item.isExpanded() ? "▼" : "▶") : ""}
+                </span>
+              )}
+              {/* Task U31c, 3-D2: two overlapping speech bubbles. */}
+              <DiscussionIcon />
+              {/* Task U31g, 3-D3: one step smaller than the notebook's
+                  name on the Notebook row (2), bold when open, and cut
+                  with "…" at the Explorer's fixed width, the whole name
+                  on hover. */}
+              <span
+                className="explorer-discussion-name"
+                data-discussion-name
+                title={data.name}
+              >
+                {data.name}
+              </span>
               {isExecuting && (
                 <span
                   aria-label="Currently running"
@@ -903,8 +1392,31 @@ export function Explorer({
               <RowMenu
                 label={`Actions for ${data.name}`}
                 items={[
+                  // Task U31g (12-D2): a quick question can be copied
+                  // into one of the user's own notebooks.
+                  ...(data.quick
+                    ? [
+                        // Task U31k (12-D12): a notebook made at once
+                        // from this quick question, no dialog.
+                        {
+                          label: NEW_NOTEBOOK_FROM_THIS,
+                          icon: "new-notebook" as const,
+                          // Task U31m (2-D3): it opens another notebook.
+                          disabled: pactRunning,
+                          onSelect: () =>
+                            onNewNotebookFromQuick(data.discussionId),
+                        },
+                        {
+                          label: "Copy to notebook…",
+                          icon: "copy" as const,
+                          onSelect: () =>
+                            onCopyToNotebook(data.discussionId, data.name),
+                        },
+                      ]
+                    : []),
                   {
                     label: "Rename",
+                    icon: "rename",
                     onSelect: () =>
                       setRenameTarget({
                         kind: "discussion",
@@ -918,11 +1430,13 @@ export function Explorer({
                     // two menus read the same way. This one emits
                     // markdown, not .pact.
                     label: "Export",
+                    icon: "export",
                     onSelect: () =>
                       handleExportDiscussion(data.discussionId, data.name),
                   },
                   {
                     label: "Delete discussion",
+                    icon: "delete",
                     destructive: true,
                     onSelect: () =>
                       handleDeleteDiscussion(data.discussionId, data.name),

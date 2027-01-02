@@ -7,6 +7,7 @@ import {
   seedSignedIn,
   type Seeded,
 } from "./themeHelpers";
+import { topBarControl } from "./topBarHelpers";
 
 // Task D17e. Shared by the Refine with AI specs: scripted local stand-ins
 // for both services, reached through the mock keys (lib/llm/anthropic.ts,
@@ -280,10 +281,7 @@ export const settingsDialog = (page: Page) =>
   page.getByRole("dialog", { name: "Notebook settings" });
 
 export async function openSettings(page: Page) {
-  await page
-    .locator("header")
-    .getByRole("button", { name: "Settings" })
-    .click();
+  await (await topBarControl(page, "Settings")).click();
   const dialog = settingsDialog(page);
   await expect(dialog).toBeVisible();
   return dialog;

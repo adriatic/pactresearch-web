@@ -2,6 +2,7 @@ import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createServerClient } from "@supabase/ssr";
 import { addDiscussionViaRowMenu, chooseRowAction } from "./rowMenuActions";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task 95. Task 84's "deleted in another tab or window" notice, with
 // Task 93's unsent prompt, belongs to the moment the open discussion
@@ -9,6 +10,11 @@ import { addDiscussionViaRowMenu, chooseRowAction } from "./rowMenuActions";
 // and the work area looks as it does on a fresh start. Doing nothing, or
 // cancelling a dialog, keeps it, with Copy and "Show it" still working.
 // Runs in chromium and webkit-ipad (playwright.config.ts).
+//
+// Task U31a (redesign prototype): the Explorer shows only the current
+// notebook (A here), and choosing another notebook in the Notebook bar is
+// itself an action that clears the notice (its own test below). So the
+// actions that used to be tried on B and C are tried on A's own rows.
 //
 // The user signs up and seeds their own rows with the anon key and their
 // own session (RLS), so no service-role key is needed.
@@ -166,16 +172,14 @@ function notebookRow(page: Page, name: string) {
 // are left open in the tree.
 async function reachNotice(page: Page, context: BrowserContext) {
   const names = await seedAndSignIn(page, context);
-  // B is opened first, so its discussion can be used later without
-  // clicking B's row (a click on a notebook row picks it, which clears
-  // the notice on its own and would hide what is being tested).
-  await expandNotebook(page, names.b, IN_B);
+  await chooseNotebookInBar(page, names.a);
   await (await expandNotebook(page, names.a, OPEN)).click();
   await expect(promptBox(page)).toContainText(UNSENT, { timeout: 15_000 });
 
   await leavePage(page);
   const other = await context.newPage();
   await other.goto("/");
+  await chooseNotebookInBar(other, names.a);
   const row = await expandNotebook(other, names.a, OPEN);
   await chooseRowAction(row, OPEN, "Delete discussion");
   await other
@@ -186,7 +190,6 @@ async function reachNotice(page: Page, context: BrowserContext) {
   await other.close();
   await returnToPage(page);
   await expectNoticeShowing(page);
-  await expect(discussionRow(page, IN_B)).toBeVisible();
   await expect(discussionRow(page, SIBLING)).toBeVisible();
   return names;
 }
@@ -269,14 +272,14 @@ test("cancelling a delete or a rename keeps the notice", async ({
   context,
 }) => {
   const names = await reachNotice(page, context);
-  const rowB = notebookRow(page, names.b);
-  await chooseRowAction(rowB, names.b, "Delete notebook");
+  const rowA = notebookRow(page, names.a);
+  await chooseRowAction(rowA, names.a, "Delete notebook");
   const del = page.getByRole("dialog", { name: "Delete notebook" });
   await del.getByRole("button", { name: "Cancel" }).click();
   await expect(del).toBeHidden();
   await expectNoticeShowing(page);
 
-  await chooseRowAction(rowB, names.b, "Rename");
+  await chooseRowAction(rowA, names.a, "Rename");
   const ren = page.getByRole("dialog", { name: /^Rename / });
   await ren.getByRole("button", { name: "Cancel" }).click();
   await expect(ren).toBeHidden();
@@ -288,7 +291,7 @@ test("picking another discussion clears the notice", async ({
   context,
 }) => {
   await reachNotice(page, context);
-  await discussionRow(page, IN_B).click();
+  await discussionRow(page, SIBLING).click();
   await expect(page.getByText(DISCUSSION_GONE)).toHaveCount(0);
   await expect(page.getByText(UNSENT)).toHaveCount(0);
   await expect(promptBox(page)).toBeVisible();
@@ -307,12 +310,9 @@ test("pressing New Notebook clears the notice, even if then cancelled", async ({
   await expectFreshStart(page);
 });
 
-test("Add discussion in another notebook clears the notice", async ({
-  page,
-  context,
-}) => {
+test("Add discussion clears the notice", async ({ page, context }) => {
   const names = await reachNotice(page, context);
-  await addDiscussionViaRowMenu(page, names.b, "Task 95 added");
+  await addDiscussionViaRowMenu(page, names.a, "Task 95 added");
   await expect(page.getByText(DISCUSSION_GONE)).toHaveCount(0);
   await expect(page.getByText(UNSENT)).toHaveCount(0);
   await expect(promptBox(page)).toBeVisible();
@@ -323,8 +323,18 @@ test("deleting another discussion clears the notice", async ({
   context,
 }) => {
   await reachNotice(page, context);
-  await deleteRow(page, IN_B, "discussion");
+  await deleteRow(page, SIBLING, "discussion");
   await expectFreshStart(page);
+});
+
+test("choosing another notebook in the Notebook bar clears the notice", async ({
+  page,
+  context,
+}) => {
+  const names = await reachNotice(page, context);
+  await chooseNotebookInBar(page, names.b);
+  await expectFreshStart(page);
+  await expect(discussionRow(page, IN_B)).toBeVisible();
 });
 
 test("deleting another notebook clears the notice", async ({
@@ -332,6 +342,7 @@ test("deleting another notebook clears the notice", async ({
   context,
 }) => {
   const names = await reachNotice(page, context);
+  await chooseNotebookInBar(page, names.c);
   await deleteRow(page, names.c, "notebook");
   await expectFreshStart(page);
 });
@@ -347,12 +358,12 @@ test("deleting the notebook that held the vanished discussion clears the notice"
 
 test("renaming a notebook clears the notice", async ({ page, context }) => {
   const names = await reachNotice(page, context);
-  await renameRow(page, names.b, `${names.b} renamed`);
+  await renameRow(page, names.a, `${names.a} renamed`);
   await expectFreshStart(page);
 });
 
 test("renaming a discussion clears the notice", async ({ page, context }) => {
   await reachNotice(page, context);
-  await renameRow(page, IN_B, "Task 95 renamed discussion");
+  await renameRow(page, SIBLING, "Task 95 renamed discussion");
   await expectFreshStart(page);
 });

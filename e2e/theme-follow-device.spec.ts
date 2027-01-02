@@ -64,7 +64,7 @@ test.describe("on a dark device", () => {
     await expectPageTheme(page, "dark");
 
     const header = await contrastSweep(page.locator("header"));
-    expect(header.map((i) => i.text)).toContain("Provider:");
+    expect(header.map((i) => i.text)).toContain("New Notebook");
     for (const item of header) {
       expect(
         item.ratio,

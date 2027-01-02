@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  FROM_QUICK_QUESTIONS_CELL_TYPE,
+  FROM_QUICK_QUESTIONS_NOTE,
+} from "@/lib/quickQuestions";
 import type { PastResponse } from "./useDiscussionExecution";
 import { MarkdownResponse } from "./MarkdownResponse";
 import { responseLlmLabel } from "@/lib/llmProviders";
@@ -119,8 +123,6 @@ export function DiscussionContent({
   streamedResponseCreatedAt,
   isStreaming,
   isRunning,
-  onContinue,
-  onAskAbout,
   executionError,
   notebookCount = null,
 }: {
@@ -130,12 +132,9 @@ export function DiscussionContent({
   streamedResponseCreatedAt: string | null;
   isStreaming: boolean;
   isRunning: boolean;
-  // Task 49. Called with that response's own text when its Continue
-  // button is used.
-  onContinue: (responseText: string) => void;
-  // Task 71 Stage 2. Like Continue, and the next question sends only this
-  // earlier turn.
-  onAskAbout?: (responseId: string, responseText: string) => void;
+  // Task U31i (11-D13): the Continue and "Ask about this answer only"
+  // buttons that were under each answer (tasks 49 and 71) are gone; an
+  // Answer line's menu in the Context view does their work (ViewBar.tsx).
   executionError: string | null;
   // Task 91. For the hint shown with no discussion open; null while the
   // tree is still loading.
@@ -165,7 +164,8 @@ export function DiscussionContent({
             const simple = simpleTextOf(entry.prompt_content);
             const rich = entry.prompt_content !== null && simple === null;
             return (
-              <div key={entry.id}>
+              // Task U31e (11-D11): the Context view's lines scroll here.
+              <div key={entry.id} data-transcript-entry={entry.id}>
                 {rich ? (
                   <>
                     <p>
@@ -205,8 +205,22 @@ export function DiscussionContent({
                     record have an empty response. They import as data,
                     so say so instead of showing a heading over nothing.
                     pact-web itself only saves completed runs, so this
-                    branch is reached by imported rows alone. Continue is
-                    hidden: there is no response to continue from. */}
+                    branch is reached by imported rows alone. */}
+                {/* Task U31g (12-D2): an answer copied out of Quick
+                    questions says so, quietly. */}
+                {entry.cell_type === FROM_QUICK_QUESTIONS_CELL_TYPE && (
+                  <p
+                    data-from-quick-questions
+                    style={{
+                      margin: "0 0 0.5em",
+                      color: "var(--text-muted)",
+                      fontSize: "0.85em",
+                    }}
+                  >
+                    {FROM_QUICK_QUESTIONS_NOTE}: asked there with no system
+                    prompt.
+                  </p>
+                )}
                 {entry.response?.trim() ? (
                   <>
                     <MarkdownResponse content={entry.response} />
@@ -222,34 +236,6 @@ export function DiscussionContent({
                         {historyLeftOutNote(entry.turns_left_out!)}
                       </p>
                     )}
-                    {/* Task 49. marginTop is roughly two blank lines: a
-                        response that ends on a question would otherwise
-                        put the button directly under the question mark,
-                        which is exactly the case this button exists for
-                        and the one where it reads worst. */}
-                    <div style={{ marginTop: "2.5em", marginBottom: "0.5em" }}>
-                      <button
-                        type="button"
-                        onClick={() => onContinue(entry.response ?? "")}
-                      >
-                        Continue
-                      </button>
-                      {/* Task 71 Stage 2. Continue, but the next question
-                          carries only this one earlier turn. */}
-                      {onAskAbout && (
-                        <>
-                          {" "}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onAskAbout(entry.id, entry.response ?? "")
-                            }
-                          >
-                            Ask about this answer only
-                          </button>
-                        </>
-                      )}
-                    </div>
                   </>
                 ) : (
                   <p

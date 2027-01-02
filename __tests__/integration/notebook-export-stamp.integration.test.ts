@@ -5,6 +5,11 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { PROTOTYPE_NAME } from "@/lib/prototype";
+
+// Task U31o (1.2-D3): the badge's text, and so the file's stamp, ends
+// with the prototype's name.
+const PROTOTYPE = PROTOTYPE_NAME ? ` · ${PROTOTYPE_NAME}` : "";
 
 interface LocalSupabaseStatus {
   API_URL: string;
@@ -164,7 +169,7 @@ describe("GET /api/notebooks/export: the build stamp", () => {
       app: "pact-web",
       environment: "production",
       commit: SHA,
-      build: "Production · d337c42",
+      build: `Production · d337c42${PROTOTYPE}`,
     });
     // Beside exportedAt, at the top of the file.
     expect(Object.keys(file).slice(0, 3)).toEqual([
@@ -184,7 +189,7 @@ describe("GET /api/notebooks/export: the build stamp", () => {
       app: "pact-web",
       environment: "preview",
       commit: SHA,
-      build: "Preview · d337c42",
+      build: `Preview · d337c42${PROTOTYPE}`,
     });
   });
 
@@ -197,7 +202,7 @@ describe("GET /api/notebooks/export: the build stamp", () => {
       app: "pact-web",
       environment: null,
       commit: null,
-      build: "Local dev",
+      build: `Local dev${PROTOTYPE}`,
     });
   });
 

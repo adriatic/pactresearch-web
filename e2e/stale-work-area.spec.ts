@@ -7,6 +7,7 @@ import {
 import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction } from "./rowMenuActions";
 import { replaceComposerText } from "./composerText";
+import { topBarControl } from "./topBarHelpers";
 
 // Task 84. A notebook or discussion deleted in one tab, while another tab
 // shows it. On coming back to that other tab (task 74's reload), the work
@@ -221,6 +222,12 @@ async function titleLineShowsOpenName(page: Page) {
     );
 }
 
+// Task U31g: tree rows other than the built-in Quick questions notebook's.
+const ownTreeItems = (page: Page) =>
+  page
+    .getByRole("treeitem")
+    .filter({ hasNot: page.getByRole("heading", { name: "Quick questions" }) });
+
 async function expectWorkAreaCleared(page: Page, message: string) {
   const header = page.locator("header[data-switch-ms]");
   await expect(page.getByText(message)).toBeVisible({ timeout: 15_000 });
@@ -230,7 +237,8 @@ async function expectWorkAreaCleared(page: Page, message: string) {
   await expect(
     header.getByRole("button", { name: "Run", exact: true }),
   ).toBeDisabled();
-  await expect(header.getByRole("button", { name: "Settings" })).toBeDisabled();
+  await expect(await topBarControl(page, "Settings")).toBeDisabled();
+  await page.keyboard.press("Escape");
 }
 
 test("notebook deleted in another tab: the work area clears, says so, and keeps the unsent prompt", async ({
@@ -258,7 +266,9 @@ test("notebook deleted in another tab: the work area clears, says so, and keeps 
   });
   await returnToPage(page);
 
-  await expect(page.getByRole("treeitem")).toHaveCount(0, { timeout: 15_000 });
+  // Task U31g: only the built-in Quick questions notebook (part 12) is
+  // left, and the Explorer shows it.
+  await expect(ownTreeItems(page)).toHaveCount(0, { timeout: 15_000 });
   await expectWorkAreaCleared(page, DISCUSSION_GONE);
   // Task 91: no notebook is left.
   await expect(
@@ -288,7 +298,8 @@ test("notebook deleted in another tab: the work area clears, says so, and keeps 
   const { count: notebooks } = await admin
     .from("notebooks")
     .select("*", { count: "exact", head: true })
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .eq("is_system", false);
   const { count: discussions } = await admin
     .from("discussions")
     .select("*", { count: "exact", head: true })
@@ -366,7 +377,7 @@ test("a selected notebook with no discussion open, deleted in another tab, says 
   await returnToPage(page);
 
   await expect(page.getByText(NOTEBOOK_GONE)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("treeitem")).toHaveCount(0);
+  await expect(ownTreeItems(page)).toHaveCount(0);
   await expect(
     page.getByText(HINT_NO_NOTEBOOKS, { exact: true }),
   ).toBeVisible();
@@ -394,10 +405,8 @@ test("Settings is off from the moment the deleted message appears", async ({
 }) => {
   const { notebookName } = await seedAndSignIn(page, context);
   await openDiscussion(page, notebookName);
-  const settings = page
-    .locator("header[data-switch-ms]")
-    .getByRole("button", { name: "Settings" });
-  await expect(settings).toBeEnabled();
+  await expect(await topBarControl(page, "Settings")).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   await leavePage(page);
   await deleteInOtherTab(context, notebookName, "discussion");
@@ -407,7 +416,9 @@ test("Settings is off from the moment the deleted message appears", async ({
   await expect(page.getByText(DISCUSSION_GONE)).toBeVisible({
     timeout: 15_000,
   });
+  const settings = await topBarControl(page, "Settings");
   expect(await settings.isDisabled()).toBe(true);
+  await page.keyboard.press("Escape");
   await expectWorkAreaCleared(page, DISCUSSION_GONE);
 });
 
@@ -417,10 +428,7 @@ test("an open Settings dialog closes with the deleted message and does not come 
 }) => {
   const { notebookName } = await seedAndSignIn(page, context);
   await openDiscussion(page, notebookName);
-  await page
-    .locator("header[data-switch-ms]")
-    .getByRole("button", { name: "Settings" })
-    .click();
+  await (await topBarControl(page, "Settings")).click();
   const dialogTitle = page.getByRole("heading", { name: "Notebook settings" });
   await expect(dialogTitle).toBeVisible();
 
@@ -442,4 +450,76 @@ test("an open Settings dialog closes with the deleted message and does not come 
   await expect(page.getByLabel("Prompt")).toBeVisible();
   await page.waitForTimeout(1_500);
   await expect(dialogTitle).toHaveCount(0);
+});
+
+// Task U31h. A false "deleted" message, seen once in CI: a notebook made
+// while the tree's first load was still on its way. CI's trace shows the
+// first load's answer (sent before the notebook existed) arriving 15 ms
+// before "notebook created", on a slow runner: both were applied in one
+// render, too late for the refetch to cancel the old load, and the check
+// after it saw the new notebook selected and missing from the old list.
+// Network timing cannot force that render, so the page's own fetch is
+// wrapped: the first notebooks load is answered by the server, then held
+// (Create is pressed only after that, so the list it holds is truly from
+// before the notebook) until the notebook is made, and both answers are
+// handed over in the same moment -- one render.
+test("a notebook made while the tree's first load is on its way is not reported deleted", async ({
+  page,
+  context,
+}) => {
+  await seedAndSignIn(page, context, { emptyNotebook: true });
+  await page.addInitScript(() => {
+    const realFetch = window.fetch.bind(window);
+    let heldLoad: Promise<string> | null = null;
+    let handOver: ((value: void) => void) | null = null;
+    const madeNotebook = new Promise<void>((resolve) => (handOver = resolve));
+    const inMemory = (text: string, status: number) =>
+      new Response(text, {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        typeof input === "string" ? input : (input as Request).url,
+        location.href,
+      );
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname !== "/api/notebooks") return realFetch(input, init);
+      if (method === "GET" && heldLoad === null) {
+        heldLoad = realFetch(input, init).then((r) => r.text());
+        const text = await heldLoad;
+        (window as unknown as { heldLoadReady: boolean }).heldLoadReady = true;
+        await madeNotebook;
+        return inMemory(text, 200);
+      }
+      if (method === "POST") {
+        const made = await realFetch(input, init);
+        const text = await made.text();
+        // Hand both over in one go: the held load resolves first.
+        handOver!();
+        return inMemory(text, made.status);
+      }
+      return realFetch(input, init);
+    };
+  });
+  await page.reload();
+  await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+  const name = `E2E made during load ${Date.now()}`;
+  await page
+    .locator("header")
+    .getByRole("button", { name: "New Notebook" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "New notebook" });
+  await dialog.getByLabel("Name:").fill(name);
+  // The first load has its answer from before the notebook exists.
+  await page.waitForFunction(
+    () => (window as unknown as { heldLoadReady?: boolean }).heldLoadReady,
+  );
+  await dialog.getByRole("button", { name: "Create notebook" }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("treeitem", { name, exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText(NOTEBOOK_GONE)).toHaveCount(0);
 });

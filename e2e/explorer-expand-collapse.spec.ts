@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Verifies the real tree-view control (headless-tree) added to replace
 // the hand-rolled "▼"/"▶" text-triangle: clicking a collapsed notebook
@@ -131,27 +132,27 @@ test("clicking a notebook row expands and collapses it, showing and hiding its d
     name: collapsedDiscussionName,
   });
 
-  await expect(collapsedNotebookRow).toBeVisible();
-  // The other notebook's discussion, auto-expanded, confirms the page
-  // genuinely loaded and settled (not a false negative from the
-  // collapsed discussion simply never having had a chance to render).
+  // The active discussion's notebook is current at the start, and its
+  // discussion is shown: the page has loaded and settled.
   await expect(
     page.getByRole("treeitem", { name: activeDiscussionName }),
   ).toBeVisible();
 
-  // Collapsed by default: its discussion is not in the tree at all.
-  await expect(collapsedNotebookRow).toHaveAttribute("aria-expanded", "false");
-  await expect(collapsedDiscussionRow).toHaveCount(0);
-
-  // Click to expand — the discussion appears.
-  await collapsedNotebookRow.click();
+  // Task U31a: the Explorer shows only the current notebook, so the
+  // other notebook is reached through the Notebook bar. A notebook that
+  // becomes current opens expanded, showing its discussions...
+  await chooseNotebookInBar(page, collapsedNotebookName);
   await expect(collapsedNotebookRow).toHaveAttribute("aria-expanded", "true");
   await expect(collapsedDiscussionRow).toBeVisible();
 
-  // Click again to collapse — the discussion disappears again.
+  // ...and its row still collapses and expands on a click.
   await collapsedNotebookRow.click();
   await expect(collapsedNotebookRow).toHaveAttribute("aria-expanded", "false");
   await expect(collapsedDiscussionRow).toHaveCount(0);
+
+  await collapsedNotebookRow.click();
+  await expect(collapsedNotebookRow).toHaveAttribute("aria-expanded", "true");
+  await expect(collapsedDiscussionRow).toBeVisible();
 });
 
 test("expand/collapse state survives a page reload, and auto-expand for the active discussion still overrides a stored collapsed preference", async ({
@@ -265,56 +266,36 @@ test("expand/collapse state survives a page reload, and auto-expand for the acti
     name: activeDiscussionName,
   });
 
-  await expect(otherNotebookRow).toBeVisible();
+  // Starting state: the active discussion's notebook is current and
+  // expanded. Task U31a: the other notebook is not in the Explorer at
+  // all until it is chosen in the Notebook bar.
   await expect(activeDiscussionRow).toBeVisible();
-
-  // Starting state: the active discussion's notebook is auto-expanded,
-  // the other one is collapsed by default.
-  await expect(otherNotebookRow).toHaveAttribute("aria-expanded", "false");
   await expect(activeNotebookRow).toHaveAttribute("aria-expanded", "true");
+  await expect(otherNotebookRow).toHaveCount(0);
 
-  // Manually expand the non-active notebook.
-  await otherNotebookRow.click();
+  // Choosing the other notebook opens it expanded; choosing the active
+  // one again brings it back expanded.
+  await chooseNotebookInBar(page, otherNotebookName);
   await expect(otherNotebookRow).toHaveAttribute("aria-expanded", "true");
   await expect(otherDiscussionRow).toBeVisible();
+  await expect(activeNotebookRow).toHaveCount(0);
+  await chooseNotebookInBar(page, activeNotebookName);
+  await expect(activeNotebookRow).toHaveAttribute("aria-expanded", "true");
 
-  // Manually collapse the active notebook — explicitly against the
-  // auto-expand rule, to prove a stored "collapsed" preference is what
-  // gets persisted here, not just whatever the auto-expand effect wants.
+  // Manually collapse the active notebook -- explicitly against the
+  // auto-expand rule.
   await activeNotebookRow.click();
   await expect(activeNotebookRow).toHaveAttribute("aria-expanded", "false");
   await expect(activeDiscussionRow).toHaveCount(0);
 
   await page.reload();
 
-  const otherNotebookRowAfterReload = page.getByRole("treeitem", {
-    name: otherNotebookName,
-  });
-  const activeNotebookRowAfterReload = page.getByRole("treeitem", {
-    name: activeNotebookName,
-  });
-
-  await expect(otherNotebookRowAfterReload).toBeVisible();
-
-  // Bug 1: the manually-expanded notebook is still expanded after a
-  // same-tab reload — this is the actual bug, state wasn't being
-  // persisted anywhere at all before this fix.
-  await expect(otherNotebookRowAfterReload).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  // Auto-expand for the active discussion still overrides the stored
+  // "collapsed" preference after a reload: the notebook holding the
+  // (still) active discussion is current and expanded again.
   await expect(
-    page.getByRole("treeitem", { name: otherDiscussionName }),
-  ).toBeVisible();
-
-  // Bug 1's second half: auto-expand-for-the-active-discussion still
-  // overrides a stored "collapsed" preference — the notebook containing
-  // the (still) active discussion is expanded again despite being
-  // explicitly collapsed right before the reload.
-  await expect(activeNotebookRowAfterReload).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+    page.getByRole("treeitem", { name: activeNotebookName }),
+  ).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.getByRole("treeitem", { name: activeDiscussionName }),
   ).toBeVisible();

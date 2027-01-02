@@ -7,6 +7,7 @@ import { createServerClient } from "@supabase/ssr";
 import { chooseRowAction } from "./rowMenuActions";
 import { contrastSweep, MIN_CONTRAST } from "./themeHelpers";
 import { replaceComposerText } from "./composerText";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task 86. Every response cell says which service and model produced it,
 // as "Claude · claude-sonnet-5" or "ChatGPT · gpt-6.1-sol", from what the
@@ -188,17 +189,18 @@ async function setExpanded(page: Page, notebookName: string, open: boolean) {
   await expect(row).toHaveAttribute("aria-expanded", want);
 }
 
-// Opens the discussion inside one notebook. `collapse` closes another
-// notebook first: an imported copy has a discussion of the same name.
+// Opens the discussion inside one notebook.
 async function openDiscussion(
   page: Page,
   notebookName: string,
   discussionName: string,
-  collapse?: string,
 ) {
   await page.goto("/");
   await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
-  if (collapse) await setExpanded(page, collapse, false);
+  // Task U31a: the Explorer shows only the current notebook, chosen in
+  // the Notebook bar, so the copy's same-named discussion is never on
+  // screen beside the original's and nothing needs collapsing.
+  await chooseNotebookInBar(page, notebookName);
   await setExpanded(page, notebookName, true);
   const discussionRow = page.getByRole("treeitem", {
     name: discussionName,
@@ -306,9 +308,11 @@ test("stored responses: each cell shows its own service and model, after a reloa
     .locator('input[type="file"][accept=".pact"]')
     .setInputFiles(exported);
   await expect(
-    page.getByRole("treeitem", { name: `${notebookName} 1` }),
+    page
+      .getByRole("navigation", { name: "Notebooks" })
+      .getByRole("button", { name: `${notebookName} 1`, exact: true }),
   ).toHaveCount(1, { timeout: 15_000 });
-  await openDiscussion(page, `${notebookName} 1`, discussionName, notebookName);
+  await openDiscussion(page, `${notebookName} 1`, discussionName);
   await expect(page.getByText("answer 5")).toBeVisible();
   expect(await labels(page)).toEqual(SEEDED_LABELS);
 });

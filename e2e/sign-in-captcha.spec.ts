@@ -142,3 +142,98 @@ test("CAPTCHA on, the Cloudflare script cannot load: no email is asked for, the 
   ).toBeVisible();
   expect(seen.otp).toEqual([]);
 });
+
+// Task U67 (U64-D5): "Send a new link" on the sent page (task U31q) asks
+// for a fresh token too. The link requests are answered here (not by the
+// local stack, whose one-link-per-second limit runs on the real clock),
+// and the minute before the notice is faked with page.clock.
+test.describe("Send a new link (task U67)", () => {
+  const notice = (page: Page) => page.locator("[data-sign-in-notice]");
+
+  async function answerLinkRequests(
+    page: Page,
+    reply: (n: number) => { status: number; json: object } = () => ({
+      status: 200,
+      json: {},
+    }),
+  ) {
+    let n = 0;
+    await page.route("**/auth/v1/otp**", async (route) => {
+      n += 1;
+      const { status, json } = reply(n);
+      await route.fulfill({ status, json });
+    });
+  }
+
+  async function sendThenWaitForNotice(page: Page, base: string) {
+    await page.clock.install();
+    await send(page, base, uniqueEmail("new-link"));
+    await expect(page.getByText("Check your email")).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.clock.runFor(60_000);
+    await expect(notice(page)).toBeVisible();
+  }
+
+  test("CAPTCHA on: Send a new link sends a fresh Turnstile token", async ({
+    page,
+  }) => {
+    const seen = watch(page);
+    await answerLinkRequests(page);
+    await sendThenWaitForNotice(page, PASSES);
+    await notice(page).getByRole("button", { name: "Send a new link" }).click();
+    await expect(page.locator("[data-sign-in-newest]")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(notice(page)).toHaveCount(0);
+    expect(seen.otp).toHaveLength(2);
+    expect(seen.otp.map(captchaTokenOf)).toEqual([DUMMY_TOKEN, DUMMY_TOKEN]);
+  });
+
+  test("CAPTCHA on, Supabase refuses the new link's token: the notice says so, and the button sends again", async ({
+    page,
+  }) => {
+    const seen = watch(page);
+    await answerLinkRequests(page, (n) =>
+      n === 2
+        ? {
+            status: 400,
+            json: {
+              code: "captcha_failed",
+              error_code: "captcha_failed",
+              msg: "captcha protection: request disallowed (timeout-or-duplicate)",
+            },
+          }
+        : { status: 200, json: {} },
+    );
+    await sendThenWaitForNotice(page, PASSES);
+    const again = notice(page).getByRole("button", { name: "Send a new link" });
+    await again.click();
+    await expect(notice(page).getByRole("alert")).toHaveText(CAPTCHA_FAILED, {
+      timeout: 30_000,
+    });
+    await expect(again).toBeEnabled();
+    await again.click();
+    await expect(page.locator("[data-sign-in-newest]")).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(seen.otp.map(captchaTokenOf)).toEqual([
+      DUMMY_TOKEN,
+      DUMMY_TOKEN,
+      DUMMY_TOKEN,
+    ]);
+  });
+
+  test("CAPTCHA off: Send a new link works as before, with no token and no Cloudflare request", async ({
+    page,
+  }) => {
+    const seen = watch(page);
+    await answerLinkRequests(page);
+    await sendThenWaitForNotice(page, OFF);
+    await notice(page).getByRole("button", { name: "Send a new link" }).click();
+    await expect(page.locator("[data-sign-in-newest]")).toBeVisible();
+    expect(seen.otp).toHaveLength(2);
+    expect(seen.otp.map(captchaTokenOf)).toEqual([undefined, undefined]);
+    expect(seen.cloudflare).toEqual([]);
+  });
+});

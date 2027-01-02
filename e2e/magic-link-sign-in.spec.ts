@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
+import { requestSignInLink } from "./signInRequestHelpers";
 
 // Task 76. Nik's magic link bounced him back to the email form in Safari
 // on his iPad, with no explanation. These run the real flow against the
@@ -37,9 +38,7 @@ function uniqueEmail(label: string) {
 // email Supabase actually sent.
 async function requestLink(page: Page, email: string): Promise<string> {
   await page.goto("/login");
-  await page.getByPlaceholder("your@email.com").fill(email);
-  await page.getByRole("button", { name: "Send me a link" }).click();
-  await expect(page.getByText("Check your email")).toBeVisible();
+  await requestSignInLink(page, email);
 
   let link: string | null = null;
   await expect(async () => {
@@ -143,4 +142,55 @@ test("an unknown error value shows no message", async ({ page }) => {
     page.getByRole("heading", { name: "Sign in to PACT" }),
   ).toBeVisible();
   await expect(alert(page)).toHaveCount(0);
+});
+
+// Task U58. On CI (run 52080923005, webkit-ipad) "a link that was already
+// used explains itself" failed with "(error 400)": Supabase answered "One
+// of email or phone must be set", because the page sent an empty email.
+// Playwright had typed the address before React took over the page: the
+// box showed it, but the form's state was still "" and the submit sent
+// that. A person typing on a slow connection can do the same. This holds
+// the page's scripts until the address is typed, so it happens every time.
+test("an email typed before the page has finished loading is still sent", async ({
+  page,
+}) => {
+  let releaseScripts!: () => void;
+  const scriptsReleased = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+  await page.route("**/_next/static/chunks/**/*.js", async (route) => {
+    await scriptsReleased;
+    await route.continue();
+  });
+
+  await page.goto("/login", { waitUntil: "commit" });
+  const email = uniqueEmail("early");
+  const box = page.getByPlaceholder("your@email.com");
+  await box.fill(email);
+  // Nothing of React's is on the box yet: the address went in first.
+  expect(
+    await box.evaluate((el) =>
+      Object.keys(el).some((key) => key.startsWith("__react")),
+    ),
+  ).toBe(false);
+
+  releaseScripts();
+  // React has hydrated the box once its own properties are on it.
+  await expect
+    .poll(() =>
+      box.evaluate((el) =>
+        Object.keys(el).some((key) => key.startsWith("__reactProps")),
+      ),
+    )
+    .toBe(true);
+  await expect(box).toHaveValue(email);
+
+  const sent = page.waitForRequest(
+    (request) =>
+      request.url().includes("/auth/v1/otp") && request.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Send me a link" }).click();
+  expect((await sent).postDataJSON().email).toBe(email);
+  await expect(page.getByText("Check your email")).toBeVisible();
+  await expect(page.getByText(email)).toBeVisible();
 });

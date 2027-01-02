@@ -15,7 +15,6 @@ const base = {
   streamedResponseCreatedAt: null,
   isStreaming: false,
   isRunning: false,
-  onContinue: () => {},
   executionError: null,
 };
 
@@ -52,7 +51,10 @@ describe("an imported prompt that was never run", () => {
         history={[entry("r1", ""), entry("r2", "a real answer")]}
       />,
     );
-    expect(screen.getAllByRole("button", { name: "Continue" })).toHaveLength(1);
     expect(document.body.textContent).toContain("a real answer");
+    // Task U31i (11-D13): no Continue or "Ask about this answer only"
+    // under any answer; an Answer line's menu in the Context view does
+    // their work.
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 });

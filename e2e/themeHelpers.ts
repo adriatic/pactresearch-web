@@ -10,6 +10,7 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task D11. Shared by the theme specs: a seeded, signed-in user, and a
 // contrast check that reads the colors the browser actually draws -- the
@@ -145,6 +146,8 @@ export async function seedSignedIn(
 export async function openSeededDiscussion(page: Page, seeded: Seeded) {
   await page.goto("/");
   await page.locator("header[data-switch-ms]").waitFor({ timeout: 15_000 });
+  // Task U31a: the Explorer shows only the current notebook.
+  await chooseNotebookInBar(page, seeded.notebookName);
   const row = page.getByRole("treeitem", {
     name: seeded.notebookName,
     exact: true,

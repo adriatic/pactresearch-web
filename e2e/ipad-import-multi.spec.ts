@@ -6,6 +6,7 @@ import {
   notebookCount,
   signIn,
 } from "./importHelpers";
+import { topBarControl } from "./topBarHelpers";
 
 // Task 79 on the iPad profile (WebKit, touch). Safari has no
 // showOpenFilePicker, so Import must still open the plain file chooser --
@@ -27,7 +28,7 @@ test("Import opens the plain chooser, with several files allowed", async ({
   ).toBe("undefined");
 
   const chooserPromise = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import" }).tap();
+  await (await topBarControl(page, "Import")).tap();
   const chooser = await chooserPromise;
   expect(chooser.isMultiple()).toBe(true);
   await chooser.setFiles([

@@ -21,13 +21,8 @@ test("no notebooks: the hint says to press New Notebook", async ({
     timeout: 15_000,
   });
   await expect(page.getByText(WITH_NOTEBOOKS)).toHaveCount(0);
-  // The line under the tree spells the menu out the same way.
-  await expect(
-    page.getByText(
-      "To add a discussion, use the three-dots menu on a notebook in the Explorer above.",
-      { exact: true },
-    ),
-  ).toBeVisible();
+  // Task U31b, 1.1-D1: the line that used to sit under the tree is gone
+  // (explorer-unit.spec.ts); this hint in the work area stays.
   // The button the hint names is there, under that name.
   await expect(
     page.getByRole("button", { name: "New Notebook", exact: true }),

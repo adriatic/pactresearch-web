@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import type { ContextChoice } from "@/lib/historyPlan";
+import { FROM_QUICK_QUESTIONS_CELL_TYPE } from "@/lib/quickQuestions";
 import { rememberLeftOut, withRememberedLeftOut } from "@/lib/leftOutMemory";
 import {
   EMPTY_DOC,
@@ -43,6 +44,9 @@ export interface PastResponse {
   // the oldest turns were left out of that request to fit the model's
   // window. Not stored, so it shows for this session only.
   turns_left_out?: number;
+  // Task U31g: "from_quick_questions" on an answer copied out of Quick
+  // questions (lib/quickQuestions.ts); "assistant" or "user" otherwise.
+  cell_type?: string | null;
 }
 
 interface DiscussionRow {
@@ -80,16 +84,32 @@ function discussionOwnContent(
 // back to the last-run cell's own prompt" behavior: a cell's
 // prompt_content wins if it has one (a cell created by the rich
 // composer), else its plain prompt_text is wrapped the same way.
+//
+// Task U31l (U31k-D10 b): not when the last cell was copied in from Quick
+// questions (New notebook from this, Copy to notebook). That prompt was
+// asked and answered there; the copy opens ready for the next prompt.
 function lastCellContent(
   lastCell: PastResponse | undefined,
 ): RichContent | null {
   if (!lastCell) return null;
+  if (lastCell.cell_type === FROM_QUICK_QUESTIONS_CELL_TYPE) return null;
   if (lastCell.prompt_content) return lastCell.prompt_content;
   if (lastCell.prompt_text) return plainTextToDoc(lastCell.prompt_text);
   return null;
 }
 
-export function useDiscussionExecution(discussionId: string | null) {
+export function useDiscussionExecution(
+  discussionId: string | null,
+  // Task U31k (12-D10): the notebook whose discussions are threads asked
+  // one question after another (Quick questions). There the Composer
+  // opens empty, not with the last prompt, and empties after each answer,
+  // ready for the next follow-up; the draft is cleared with it.
+  threadNotebookId: string | null = null,
+) {
+  const threadNotebookIdRef = useRef(threadNotebookId);
+  useEffect(() => {
+    threadNotebookIdRef.current = threadNotebookId;
+  }, [threadNotebookId]);
   const [content, setContentState] = useState<RichContent>(EMPTY_DOC);
   // Bumped only when the hook itself authoritatively sets content from an
   // external source (a discussion finished loading, a run just cleared
@@ -120,6 +140,29 @@ export function useDiscussionExecution(discussionId: string | null) {
   >(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [history, setHistory] = useState<PastResponse[]>([]);
+  // Task U31o (the Edit tab): the discussion the history belongs to, so
+  // an edit answered after another discussion opened changes nothing.
+  const historyDiscussionRef = useRef(discussionId);
+  useEffect(() => {
+    historyDiscussionRef.current = discussionId;
+  }, [discussionId]);
+  // Task U31p (P15-F1): the discussion whose history has loaded, so a Run
+  // tells the server its newest run only when the page really knows it.
+  const historyLoadedForRef = useRef<string | null>(null);
+  // Task U31p: set from a Run's start to its end, read and written
+  // synchronously, so a second trigger in the same moment (before React
+  // has drawn the disabled button) starts nothing.
+  const runningRef = useRef(false);
+  const updateHistory = useCallback(
+    (
+      forDiscussion: string,
+      change: (previous: PastResponse[]) => PastResponse[],
+    ) => {
+      if (historyDiscussionRef.current !== forDiscussion) return;
+      setHistory((previous) => change(previous));
+    },
+    [],
+  );
   // The active discussion's own name, loaded alongside its draft — real
   // persisted data fetched by the same effect below, same reasoning as
   // content/history (see the comment above displayedDiscussionId).
@@ -241,6 +284,30 @@ export function useDiscussionExecution(discussionId: string | null) {
   // distinguish, and doesn't need to.
   const pendingSaveRef = useRef<Promise<unknown> | null>(null);
 
+  // Task U31h (finding P7-F1). What a discussion shows when nothing has
+  // been typed into it since it was loaded or last saved: the content its
+  // load put in the Composer, or the content a save wrote. A switch away
+  // whose content still equals this has nothing to save, so it skips the
+  // draft PATCH it used to await before loading the next discussion --
+  // one whole request off every such switch (measured: about half of a
+  // switch's time locally). Keyed by discussion, so content belonging to
+  // another discussion never counts as unchanged.
+  const unchangedRef = useRef<{ id: string; json: string } | null>(null);
+  function noteUnchanged(targetDiscussionId: string, value: RichContent) {
+    unchangedRef.current = {
+      id: targetDiscussionId,
+      json: JSON.stringify(value),
+    };
+  }
+  function isUnchanged(targetDiscussionId: string, value: RichContent) {
+    const known = unchangedRef.current;
+    return (
+      known !== null &&
+      known.id === targetDiscussionId &&
+      known.json === JSON.stringify(value)
+    );
+  }
+
   // The one and only place a PATCH /api/discussions draft-save request is
   // ever issued — called from four places (see saveContent's own call
   // sites below): the switch-away effect, the debounce timer firing, an
@@ -257,6 +324,18 @@ export function useDiscussionExecution(discussionId: string | null) {
       }),
     });
     pendingSaveRef.current = savePromise;
+    savePromise
+      .then((response) => {
+        // Written inline, not through noteUnchanged: saveContent then
+        // calls no other function of this hook, which keeps the switch
+        // effect's dependency list (below) complete for the linter.
+        if (response.ok)
+          unchangedRef.current = {
+            id: targetDiscussionId,
+            json: JSON.stringify(targetContent),
+          };
+      })
+      .catch(() => {});
     return savePromise;
   }
 
@@ -356,6 +435,7 @@ export function useDiscussionExecution(discussionId: string | null) {
       const outgoingContentIsValid =
         contentOwnerRef.current === outgoingDiscussionId;
       activeDiscussionIdRef.current = discussionId;
+      historyLoadedForRef.current = null;
 
       // outgoingDiscussionId === discussionId means this invocation isn't
       // a genuine switch — either the very first claim for this target,
@@ -365,7 +445,8 @@ export function useDiscussionExecution(discussionId: string | null) {
       if (
         outgoingDiscussionId &&
         outgoingDiscussionId !== discussionId &&
-        outgoingContentIsValid
+        outgoingContentIsValid &&
+        !isUnchanged(outgoingDiscussionId, outgoingContent)
       ) {
         await saveContent(outgoingDiscussionId, outgoingContent);
       } else if (pendingSaveRef.current) {
@@ -405,6 +486,7 @@ export function useDiscussionExecution(discussionId: string | null) {
       if (cancelled) return;
 
       setHistory(withRememberedLeftOut(historyBody));
+      historyLoadedForRef.current = discussionId;
       const loadedDiscussion = (discussionsBody as DiscussionRow[])[0];
       // An actual unsent draft always wins — it may well differ from any
       // cell's prompt (the user started typing something new). Absent
@@ -422,9 +504,12 @@ export function useDiscussionExecution(discussionId: string | null) {
         historyBody.length > 0
           ? (historyBody[historyBody.length - 1] as PastResponse)
           : undefined;
+      const isThread =
+        !!loadedDiscussion &&
+        loadedDiscussion.notebook_id === threadNotebookIdRef.current;
       const resolvedContent =
         discussionOwnContent(loadedDiscussion) ??
-        lastCellContent(lastCell) ??
+        (isThread ? null : lastCellContent(lastCell)) ??
         EMPTY_DOC;
       // Only apply the server's resolved content if the user hasn't
       // already typed something real into *this* discussion since the
@@ -502,6 +587,9 @@ export function useDiscussionExecution(discussionId: string | null) {
       if (!alreadyOwnedByThisDiscussion && !wouldDiscardRealContentForNothing) {
         setContentState(resolvedContent);
         setContentVersion((v) => v + 1);
+        // Reloading this discussion would show the same again, so leaving
+        // it untouched needs no save (Task U31h, P7-F1).
+        noteUnchanged(discussionId, resolvedContent);
       }
       setDiscussionName(loadedDiscussion?.name ?? null);
       setNotebookId(loadedDiscussion?.notebook_id ?? null);
@@ -529,7 +617,16 @@ export function useDiscussionExecution(discussionId: string | null) {
   // reset that choice.
   async function run(context?: ContextChoice): Promise<boolean> {
     if (!discussionId) return false;
+    if (runningRef.current) return false;
+    runningRef.current = true;
     let succeeded = false;
+    // Task U31p (P15-F1): the newest run this page shows, so the server
+    // can tell this Run from the same request arriving again
+    // (lib/runOnce.ts). Left out until the history has loaded.
+    const lastResponseId =
+      historyLoadedForRef.current === discussionId
+        ? (history.at(-1)?.id ?? null)
+        : undefined;
     // Fixed for this call — read once, up front, distinct from
     // contentRef.current below, which keeps tracking live edits made
     // while this run is in flight (the composer isn't disabled during a
@@ -671,6 +768,7 @@ export function useDiscussionExecution(discussionId: string | null) {
           discussionId,
           promptContent: submittedContent,
           ...(context ? { context } : {}),
+          ...(lastResponseId !== undefined ? { lastResponseId } : {}),
         }),
       });
       const body = await response.json();
@@ -708,7 +806,9 @@ export function useDiscussionExecution(discussionId: string | null) {
           discussionId === activeDiscussionIdRef.current
         ) {
           setHistory((prev) => [
-            ...prev,
+            // Task U31p: a repeated request is answered with a run the
+            // page may already show; it is listed once.
+            ...prev.filter((e) => e.id !== body.response_row_id),
             {
               id: body.response_row_id,
               prompt_text: docToPlainText(submittedContent),
@@ -766,7 +866,19 @@ export function useDiscussionExecution(discussionId: string | null) {
         // disabled during a run, so if the user has already started
         // typing something new, that newer text is what belongs in the
         // draft and must not be overwritten by the older submitted copy.
-        if (contentRef.current === submittedContent && discussionId) {
+        if (
+          contentRef.current === submittedContent &&
+          discussionId &&
+          notebookId !== null &&
+          notebookId === threadNotebookIdRef.current
+        ) {
+          // Task U31k (12-D10): in a thread the asked question is in the
+          // Transcript; the Composer empties for the next follow-up.
+          clearAutosaveTimer();
+          setContentState(EMPTY_DOC);
+          setContentVersion((v) => v + 1);
+          await saveContent(discussionId, EMPTY_DOC).catch(() => {});
+        } else if (contentRef.current === submittedContent && discussionId) {
           clearAutosaveTimer();
           await saveContent(discussionId, submittedContent).catch(() => {
             // Best-effort: a failure here shouldn't overwrite the run's
@@ -784,6 +896,7 @@ export function useDiscussionExecution(discussionId: string | null) {
     } catch (err) {
       setExecutionError(err instanceof Error ? err.message : String(err));
     } finally {
+      runningRef.current = false;
       setLoading(false);
       setIsStreaming(false);
       await supabase.removeChannel(channel);
@@ -811,6 +924,9 @@ export function useDiscussionExecution(discussionId: string | null) {
     streamedResponseCreatedAt,
     isStreaming,
     history,
+    // Task U31o: the Edit tab takes a run out of the history, or puts it
+    // back (Undo), without reloading the discussion.
+    updateHistory,
     run,
     clearComposerForFollowUp,
     lastSwitchDurationMs,

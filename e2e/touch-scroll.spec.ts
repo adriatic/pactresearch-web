@@ -112,6 +112,19 @@ test("a finger drag scrolls the transcript and the Explorer tree", async ({
     .select();
   expect(notebookError).toBeNull();
 
+  // Task U31a: the Explorer shows only the current notebook (the open
+  // discussion's), so it is that notebook's discussion rows that make
+  // the tree overflow. Inserted before the discussion below, which stays
+  // the latest and so is the one opened at load.
+  const { error: fillerError } = await admin.from("discussions").insert(
+    Array.from({ length: 30 }, (_, i) => ({
+      notebook_id: notebooks![0].id,
+      user_id: userId,
+      name: `E2E touch filler ${String(i).padStart(2, "0")} ${suffix}`,
+    })),
+  );
+  expect(fillerError).toBeNull();
+
   const { data: discussion, error: discussionError } = await admin
     .from("discussions")
     .insert({

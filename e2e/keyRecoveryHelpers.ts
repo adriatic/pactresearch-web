@@ -14,6 +14,7 @@ import {
 } from "./themeHelpers";
 import { contrastSweep, MIN_CONTRAST } from "./themeHelpers";
 import { openSettings, settingsDialog, type StandIn } from "./refineHelpers";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task D17i. Shared by key-recovery.spec.ts (Chrome) and
 // ipad-key-recovery.spec.ts (the iPad project): the refused-key words,
@@ -122,6 +123,8 @@ export async function openDiscussion(
   notebookName: string,
   discussionName: string,
 ) {
+  // Task U31a: the Explorer shows only the current notebook.
+  await chooseNotebookInBar(page, notebookName);
   const row = page.getByRole("treeitem", { name: notebookName, exact: true });
   await expect(row).toHaveCount(1, { timeout: 15_000 });
   if ((await row.getAttribute("aria-expanded")) !== "true") {

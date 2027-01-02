@@ -1,5 +1,6 @@
 "use client";
 
+import { WAIT_FOR_RUN } from "@/lib/notebookBar";
 import { useEffect, useRef, useState } from "react";
 import { plainTextToDoc } from "@/lib/richContent";
 import {
@@ -52,11 +53,16 @@ export function NewNotebookDialog({
   onClose,
   onNotebookCreated,
   onDiscussionCreated,
+  running = false,
 }: {
   open: boolean;
   onClose: () => void;
   onNotebookCreated: (notebookId: string) => void;
   onDiscussionCreated: (discussionId: string) => void;
+  // Task U31m (2-D3): a Run is going. The dialog opens and Refine with AI
+  // works as before (task 98), but Create notebook, which would open the
+  // new notebook, waits until the Run ends.
+  running?: boolean;
 }) {
   const [name, setName] = useState("");
   const [executionMode, setExecutionMode] =
@@ -179,7 +185,7 @@ export function NewNotebookDialog({
 
   async function handleCreate() {
     const trimmedName = name.trim();
-    if (!trimmedName || creating) return;
+    if (!trimmedName || creating || running) return;
     setCreating(true);
     setError(null);
 
@@ -488,10 +494,21 @@ export function NewNotebookDialog({
           <button
             type="button"
             onClick={() => void handleCreate()}
-            disabled={creating || !name.trim()}
+            disabled={creating || running || !name.trim()}
+            title={running ? WAIT_FOR_RUN : undefined}
+            aria-describedby={running ? "new-notebook-wait" : undefined}
           >
             {creating ? "Creating..." : "Create notebook"}
           </button>
+          {running && (
+            <p
+              id="new-notebook-wait"
+              data-wait-for-run
+              style={{ color: "var(--text-muted)", margin: "8px 0 0" }}
+            >
+              {WAIT_FOR_RUN} to create the notebook.
+            </p>
+          )}
         </div>
       </section>
     </div>

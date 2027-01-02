@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { addDiscussionViaRowMenu } from "./rowMenuActions";
+import { chooseNotebookInBar } from "./notebookBarHelpers";
 
 // Task 52: notebooks are created through the New Notebook modal now. The
 // old flat form still exists in NotebookCreator but is hidden behind
@@ -149,7 +150,11 @@ test("with two notebooks and neither having a discussion yet, selecting the seco
   // the meaningful case (per the other test below) is selecting an
   // *earlier* notebook. This test's point is B specifically, reached
   // via its own row.
-  await notebookBRow.locator("h3").click();
+  //
+  // Task U31a: notebooks are chosen in the Notebook bar now; a click on
+  // B's row would collapse it (a notebook opens expanded when it
+  // becomes current).
+  await chooseNotebookInBar(page, notebookBName);
 
   // Task 60: added from that notebook's own ⋮ menu. The target is
   // now explicit in the gesture, so the shared-panel mis-targeting
@@ -210,7 +215,11 @@ test("clicking the FIRST of two notebooks after both exist correctly targets the
   // The exact repro from the report: both notebooks exist, then click
   // the EARLIER one (B was created after A, so without this fix the
   // panel would still be silently targeting B).
-  await notebookARow.locator("h3").click();
+  //
+  // Task U31a: A is reached through the Notebook bar; the Explorer shows
+  // only the current notebook.
+  await chooseNotebookInBar(page, notebookAName);
+  await expect(notebookARow).toBeVisible();
 
   // Task 60: added from that notebook's own ⋮ menu. The target is
   // now explicit in the gesture, so the shared-panel mis-targeting
@@ -269,8 +278,9 @@ test("with three notebooks, selecting the MIDDLE one targets it correctly -- not
     });
   }
 
-  const middleRow = page.getByRole("treeitem", { name: names[1] });
-  await middleRow.locator("h3").click();
+  // Task U31a: chosen in the Notebook bar; the Explorer shows only the
+  // current notebook.
+  await chooseNotebookInBar(page, names[1]);
 
   // Task 60: added from that notebook's own ⋮ menu. The target is
   // now explicit in the gesture, so the shared-panel mis-targeting

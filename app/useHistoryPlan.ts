@@ -19,7 +19,16 @@ export function useHistoryPlan(
   // when the model it plans for changes.
   modelKey = "",
 ): PlanSummary | null {
-  const [plan, setPlan] = useState<PlanSummary | null>(null);
+  // Task U31k: kept with the discussion it was asked for. Until the next
+  // discussion's own plan arrives (400 ms and a request after a switch),
+  // none is returned, so the View bar counts from the loaded history
+  // instead of showing the last discussion's numbers (seen as "Next Run
+  // sends no earlier answers" in a notebook just made from a quick
+  // question).
+  const [planned, setPlanned] = useState<{
+    discussionId: string;
+    plan: PlanSummary | null;
+  } | null>(null);
   const choiceKey = JSON.stringify(choice ?? null);
 
   useEffect(() => {
@@ -37,7 +46,9 @@ export function useHistoryPlan(
         signal: controller.signal,
       })
         .then((r) => (r.ok ? r.json() : null))
-        .then((body: PlanSummary | null) => setPlan(body))
+        .then((body: PlanSummary | null) =>
+          setPlanned({ discussionId, plan: body }),
+        )
         .catch(() => {
           // A failed or superseded hint is not worth an error message;
           // the run itself is unaffected.
@@ -51,5 +62,7 @@ export function useHistoryPlan(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discussionId, content, choiceKey, historyKey, enabled, modelKey]);
 
-  return discussionId && enabled ? plan : null;
+  return discussionId && enabled && planned?.discussionId === discussionId
+    ? planned.plan
+    : null;
 }
